@@ -1,0 +1,229 @@
+import Darwin
+import Foundation
+
+public enum QMPClientError: Error, LocalizedError, Sendable {
+    case socketCreationFailed(Int32)
+    case socketPathTooLong(String)
+    case connectionFailed(Int32)
+    case sendFailed(Int32)
+    case receiveFailed(Int32)
+    case handshakeFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .socketCreationFailed(let code):
+            return "Falha ao criar socket QMP (errno \(code))."
+        case .socketPathTooLong(let path):
+            return "Caminho do socket QMP excede o limite do sistema: \(path)"
+        case .connectionFailed(let code):
+            return "Falha ao conectar ao socket QMP (errno \(code))."
+        case .sendFailed(let code):
+            return "Falha ao enviar comando QMP (errno \(code))."
+        case .receiveFailed(let code):
+            return "Falha ao ler resposta QMP (errno \(code))."
+        case .handshakeFailed(let response):
+            return "Falha no handshake QMP: \(response)"
+        }
+    }
+}
+
+public final class QMPClient: @unchecked Sendable {
+    public let socketURL: URL
+
+    private let lock = NSLock()
+    private var fileDescriptor: Int32 = -1
+    private var readBuffer = Data()
+
+    public init(socketURL: URL) {
+        self.socketURL = socketURL
+    }
+
+    deinit {
+        disconnect()
+    }
+
+    public func connect() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        try connectLocked()
+    }
+
+    public func disconnect() {
+        lock.lock()
+        defer { lock.unlock() }
+        disconnectLocked()
+    }
+
+    @discardableResult
+    public func sendCommand(_ command: String) throws -> String {
+        lock.lock()
+        defer { lock.unlock() }
+
+        if fileDescriptor < 0 {
+            try connectLocked()
+        }
+
+        let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        let payload: String
+        if trimmed.hasPrefix("{") {
+            payload = trimmed + "\r\n"
+        } else {
+            payload = "{\"execute\":\"\(trimmed)\"}\r\n"
+        }
+
+        do {
+            try writeAllLocked(payload)
+            return try readCommandResponseLocked()
+        } catch {
+            disconnectLocked()
+            throw error
+        }
+    }
+
+    public func systemPowerdown() throws {
+        _ = try sendCommand("system_powerdown")
+    }
+
+    public func pause() throws {
+        _ = try sendCommand("stop")
+    }
+
+    public func resume() throws {
+        _ = try sendCommand("cont")
+    }
+
+    public func quit() throws {
+        _ = try sendCommand("quit")
+    }
+
+    // MARK: - Private Socket Helpers (must hold lock)
+
+    private func connectLocked() throws {
+        disconnectLocked()
+
+        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else {
+            throw QMPClientError.socketCreationFailed(errno)
+        }
+
+        var timeout = timeval(tv_sec: 5, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+
+        let pathBytes = Array(socketURL.path.utf8)
+        let maxPathLength = MemoryLayout.size(ofValue: addr.sun_path) - 1
+        guard pathBytes.count <= maxPathLength else {
+            Darwin.close(fd)
+            throw QMPClientError.socketPathTooLong(socketURL.path)
+        }
+
+        withUnsafeMutablePointer(to: &addr.sun_path) { sunPathPtr in
+            sunPathPtr.withMemoryRebound(to: UInt8.self, capacity: maxPathLength + 1) { ptr in
+                for (idx, byte) in pathBytes.enumerated() {
+                    ptr[idx] = byte
+                }
+                ptr[pathBytes.count] = 0
+            }
+        }
+
+        let connectResult = withUnsafePointer(to: &addr) { addrPtr in
+            addrPtr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockAddrPtr in
+                Darwin.connect(fd, sockAddrPtr, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+
+        guard connectResult == 0 else {
+            let err = errno
+            Darwin.close(fd)
+            throw QMPClientError.connectionFailed(err)
+        }
+
+        fileDescriptor = fd
+        readBuffer.removeAll(keepingCapacity: true)
+
+        do {
+            // 1. Read QMP greeting banner
+            _ = try readLineLocked()
+            // 2. Negotiate capabilities
+            try writeAllLocked("{\"execute\":\"qmp_capabilities\"}\r\n")
+            let response = try readCommandResponseLocked()
+            if response.contains("\"error\"") {
+                throw QMPClientError.handshakeFailed(response)
+            }
+        } catch {
+            disconnectLocked()
+            throw error
+        }
+    }
+
+    private func disconnectLocked() {
+        if fileDescriptor >= 0 {
+            Darwin.close(fileDescriptor)
+            fileDescriptor = -1
+        }
+        readBuffer.removeAll(keepingCapacity: false)
+    }
+
+    private func writeAllLocked(_ string: String) throws {
+        guard fileDescriptor >= 0 else {
+            throw QMPClientError.sendFailed(EBADF)
+        }
+        let bytes = Array(string.utf8)
+        var offset = 0
+        while offset < bytes.count {
+            let written = bytes.withUnsafeBytes { rawBuf in
+                Darwin.send(fileDescriptor, rawBuf.baseAddress!.advanced(by: offset), bytes.count - offset, 0)
+            }
+            if written <= 0 {
+                throw QMPClientError.sendFailed(errno)
+            }
+            offset += written
+        }
+    }
+
+    private func readCommandResponseLocked() throws -> String {
+        // Skip asynchronous QMP event messages until a return or error response arrives
+        for _ in 0..<16 {
+            let line = try readLineLocked()
+            if line.contains("\"return\"") || line.contains("\"error\"") {
+                return line
+            }
+        }
+        return try readLineLocked()
+    }
+
+    private func readLineLocked() throws -> String {
+        guard fileDescriptor >= 0 else {
+            throw QMPClientError.receiveFailed(EBADF)
+        }
+
+        var chunk = [UInt8](repeating: 0, count: 4096)
+
+        while true {
+            if let newlineIndex = readBuffer.firstIndex(of: 0x0A) {
+                let lineData = readBuffer.subdata(in: 0..<newlineIndex)
+                readBuffer.removeSubrange(0...newlineIndex)
+                let line = String(data: lineData, encoding: .utf8) ?? ""
+                return line.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+
+            let bytesRead = Darwin.recv(fileDescriptor, &chunk, chunk.count, 0)
+            if bytesRead < 0 {
+                throw QMPClientError.receiveFailed(errno)
+            }
+            if bytesRead == 0 {
+                if !readBuffer.isEmpty {
+                    let remaining = String(data: readBuffer, encoding: .utf8) ?? ""
+                    readBuffer.removeAll(keepingCapacity: true)
+                    return remaining.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+                throw QMPClientError.receiveFailed(ECONNRESET)
+            }
+
+            readBuffer.append(contentsOf: chunk[0..<bytesRead])
+        }
+    }
+}

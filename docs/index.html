@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WinMac VM — Windows 11 ARM64 nativo no Mac Apple Silicon</title>
+  <meta name="description" content="WinMac VM: aplicativo nativo em SwiftUI para virtualizar Windows 11 ARM64 no Mac Apple Silicon com QEMU + HVF, disco NVMe, VirtIO-GPU e snapshots QCOW2. Desenvolvido por Professor Rafael Selvagio." />
+  <style>
+    :root {
+      --bg-base: #060911;
+      --bg-surface: rgba(15, 23, 42, 0.58);
+      --bg-surface-hover: rgba(23, 35, 62, 0.78);
+      --bg-code: #0b1120;
+      --border-subtle: rgba(148, 163, 184, 0.16);
+      --border-glow: rgba(56, 189, 248, 0.35);
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent-blue: #3b82f6;
+      --accent-cyan: #22d3ee;
+      --accent-indigo: #6366f1;
+      --success: #34d399;
+      --radius-lg: 20px;
+      --radius-md: 14px;
+      --radius-sm: 10px;
+      --shadow-glass: 0 20px 50px rgba(0, 0, 0, 0.45);
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+      --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(900px 520px at 15% -10%, rgba(59, 130, 246, 0.22), transparent 65%),
+        radial-gradient(800px 500px at 88% 5%, rgba(34, 211, 238, 0.16), transparent 60%),
+        radial-gradient(700px 450px at 50% 90%, rgba(99, 102, 241, 0.12), transparent 65%),
+        var(--bg-base);
+      line-height: 1.6;
+      overflow-x: hidden;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Header / Nav */
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      background: rgba(6, 9, 17, 0.72);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .navbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 68px;
+      gap: 16px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.05rem;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent-blue), var(--accent-cyan));
+      display: grid;
+      place-items: center;
+      box-shadow: 0 0 24px rgba(56, 189, 248, 0.35);
+      color: #04101f;
+      font-weight: 800;
+      font-size: 0.9rem;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 0.92rem;
+      color: var(--text-secondary);
+    }
+
+    .nav-links a:hover {
+      color: var(--text-primary);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 88px 0 72px;
+      text-align: center;
+    }
+
+    .author-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 16px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      color: #bae6fd;
+      font-size: 0.86rem;
+      font-weight: 500;
+      margin-bottom: 26px;
+      backdrop-filter: blur(12px);
+    }
+
+    .author-badge .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent-cyan);
+      box-shadow: 0 0 12px var(--accent-cyan);
+    }
+
+    .hero h1 {
+      font-size: clamp(2.4rem, 5.6vw, 4.1rem);
+      font-weight: 800;
+      line-height: 1.08;
+      letter-spacing: -0.035em;
+      max-width: 860px;
+      margin: 0 auto 22px;
+    }
+
+    .gradient-text {
+      background: linear-gradient(120deg, #ffffff 15%, #7dd3fc 55%, #38bdf8 95%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .hero p {
+      font-size: clamp(1.02rem, 2vw, 1.22rem);
+      color: var(--text-secondary);
+      max-width: 680px;
+      margin: 0 auto 36px;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
+      margin-bottom: 44px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 13px 24px;
+      border-radius: 12px;
+      font-weight: 600;
+      font-size: 0.96rem;
+      transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent-blue), #0ea5e9);
+      color: #ffffff;
+      box-shadow: 0 10px 28px rgba(14, 165, 233, 0.34);
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 14px 34px rgba(14, 165, 233, 0.48);
+    }
+
+    .btn-secondary {
+      background: var(--bg-surface);
+      border-color: var(--border-subtle);
+      color: var(--text-primary);
+      backdrop-filter: blur(12px);
+    }
+
+    .btn-secondary:hover {
+      transform: translateY(-2px);
+      background: var(--bg-surface-hover);
+      border-color: var(--border-glow);
+    }
+
+    /* macOS Window Preview Card */
+    .window-mock {
+      max-width: 820px;
+      margin: 0 auto;
+      background: rgba(11, 17, 32, 0.8);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-glass);
+      overflow: hidden;
+      text-align: left;
+      backdrop-filter: blur(18px);
+    }
+
+    .window-titlebar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 18px;
+      background: rgba(15, 23, 42, 0.85);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .traffic-lights {
+      display: flex;
+      gap: 8px;
+    }
+
+    .traffic-lights span {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+    }
+
+    .tl-red { background: #ff5f56; }
+    .tl-yellow { background: #ffbd2e; }
+    .tl-green { background: #27c93f; }
+
+    .window-title {
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+    }
+
+    .window-body {
+      display: grid;
+      grid-template-columns: 210px 1fr;
+      min-height: 200px;
+    }
+
+    .window-sidebar {
+      padding: 16px;
+      border-right: 1px solid var(--border-subtle);
+      background: rgba(15, 23, 42, 0.4);
+    }
+
+    .sidebar-label {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+    }
+
+    .vm-item {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      font-size: 0.88rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .status-pill {
+      font-size: 0.7rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.18);
+      color: var(--success);
+      font-weight: 600;
+    }
+
+    .window-content {
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 14px;
+    }
+
+    .spec-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .spec-pill {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: rgba(30, 41, 59, 0.8);
+      border: 1px solid var(--border-subtle);
+      color: #cbd5e1;
+    }
+
+    /* Sections */
+    section {
+      padding: 72px 0;
+    }
+
+    .section-header {
+      text-align: center;
+      max-width: 660px;
+      margin: 0 auto 48px;
+    }
+
+    .section-eyebrow {
+      display: inline-block;
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--accent-cyan);
+      margin-bottom: 10px;
+    }
+
+    .section-header h2 {
+      font-size: clamp(1.75rem, 3.2vw, 2.45rem);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      margin-bottom: 12px;
+    }
+
+    .section-header p {
+      color: var(--text-secondary);
+      font-size: 1rem;
+    }
+
+    /* Feature Grid */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    .glass-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 26px;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .glass-card:hover {
+      transform: translateY(-4px);
+      border-color: var(--border-glow);
+      background: var(--bg-surface-hover);
+    }
+
+    .card-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.22), rgba(34, 211, 238, 0.16));
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      display: grid;
+      place-items: center;
+      margin-bottom: 18px;
+      color: var(--accent-cyan);
+    }
+
+    .glass-card h3 {
+      font-size: 1.08rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+      letter-spacing: -0.01em;
+    }
+
+    .glass-card p {
+      font-size: 0.93rem;
+      color: var(--text-secondary);
+    }
+
+    /* Quick Start Steps */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    .step-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .step-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .step-number {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent-blue), var(--accent-cyan));
+      color: #04101f;
+      font-weight: 800;
+      font-size: 0.95rem;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .code-box {
+      position: relative;
+      background: var(--bg-code);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 13px 82px 13px 14px;
+      font-family: var(--font-mono);
+      font-size: 0.83rem;
+      color: #e2e8f0;
+      overflow-x: auto;
+      white-space: pre;
+    }
+
+    .copy-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid var(--border-subtle);
+      color: #cbd5e1;
+      font-family: var(--font-sans);
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .copy-btn:hover {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: var(--border-glow);
+      color: #ffffff;
+    }
+
+    .copy-btn.copied {
+      background: rgba(52, 211, 153, 0.2);
+      border-color: rgba(52, 211, 153, 0.5);
+      color: var(--success);
+    }
+
+    /* Architecture */
+    .arch-flow {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+      align-items: stretch;
+    }
+
+    .arch-card {
+      position: relative;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .arch-tag {
+      display: inline-block;
+      align-self: flex-start;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #7dd3fc;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      padding: 4px 10px;
+      border-radius: 8px;
+    }
+
+    .arch-card h3 {
+      font-size: 1rem;
+      font-weight: 700;
+    }
+
+    .arch-card p {
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+    }
+
+    /* Requirements */
+    .req-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .req-item {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 20px;
+      text-align: center;
+    }
+
+    .req-item strong {
+      display: block;
+      font-size: 1rem;
+      margin-bottom: 6px;
+      color: var(--text-primary);
+    }
+
+    .req-item span {
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border-subtle);
+      padding: 36px 0 48px;
+      margin-top: 32px;
+      text-align: center;
+      color: var(--text-secondary);
+      font-size: 0.92rem;
+    }
+
+    footer strong {
+      color: var(--text-primary);
+    }
+
+    footer .repo-tag {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      color: var(--accent-cyan);
+    }
+
+    /* Responsive */
+    @media (max-width: 960px) {
+      .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .arch-flow, .req-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 720px) {
+      .nav-links { display: none; }
+      .hero { padding: 64px 0 48px; }
+      .window-body { grid-template-columns: 1fr; }
+      .window-sidebar { border-right: none; border-bottom: 1px solid var(--border-subtle); }
+      .grid-3, .steps-grid, .arch-flow, .req-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="navbar">
+    <div class="container navbar-inner">
+      <a href="#" class="brand">
+        <span class="brand-icon">WM</span>
+        <span>WinMac VM</span>
+      </a>
+      <nav class="nav-links" aria-label="Navegação principal">
+        <a href="#recursos">Recursos</a>
+        <a href="#guia-rapido">Guia Rápido</a>
+        <a href="#arquitetura">Arquitetura</a>
+        <a href="#requisitos">Requisitos</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container">
+        <div class="author-badge">
+          <span class="dot" aria-hidden="true"></span>
+          <span>Por <strong>Professor Rafael Selvagio</strong></span>
+        </div>
+
+        <h1>
+          <span class="gradient-text">WinMac VM</span> — Virtualize Windows 11 ARM64 nativamente no Mac Apple Silicon
+        </h1>
+
+        <p>
+          Um aplicativo macOS nativo em Swift e SwiftUI alimentado por QEMU + Apple Hypervisor Framework (HVF),
+          com disco NVMe, gráficos VirtIO-GPU redimensionáveis, provisionamento automático e snapshots QCOW2.
+        </p>
+
+        <div class="hero-actions">
+          <a href="#guia-rapido" class="btn btn-primary">Começar Agora</a>
+          <a href="https://github.com/rafaelselvagio/winmac-vm" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">
+            Ver no GitHub
+          </a>
+        </div>
+
+        <div class="window-mock" aria-label="Prévia conceitual da interface do WinMac VM">
+          <div class="window-titlebar">
+            <div class="traffic-lights" aria-hidden="true">
+              <span class="tl-red"></span>
+              <span class="tl-yellow"></span>
+              <span class="tl-green"></span>
+            </div>
+            <div class="window-title">WindowsForMac.app — Apple Silicon HVF</div>
+            <div style="width: 44px;"></div>
+          </div>
+          <div class="window-body">
+            <div class="window-sidebar">
+              <div class="sidebar-label">Máquinas Virtuais</div>
+              <div class="vm-item">
+                <span>Windows 11 ARM64</span>
+                <span class="status-pill">Ativa</span>
+              </div>
+            </div>
+            <div class="window-content">
+              <div style="font-size: 0.96rem; font-weight: 600;">Aceleração nativa ativa via Hypervisor.framework</div>
+              <div class="spec-pills">
+                <span class="spec-pill">-accel hvf</span>
+                <span class="spec-pill">UEFI EDK2</span>
+                <span class="spec-pill">NVMe QCOW2</span>
+                <span class="spec-pill">VirtIO-GPU zoom-to-fit=on</span>
+                <span class="spec-pill">VirtIO + USB Net</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Destaques / Recursos -->
+    <section id="recursos">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">Destaques &amp; Recursos</span>
+          <h2>Desempenho nativo com experiência macOS</h2>
+          <p>Projetado especificamente para chips M1, M2, M3 e M4, combinando a robustez do QEMU com a leveza do SwiftUI.</p>
+        </div>
+
+        <div class="grid-3">
+          <article class="glass-card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+            </div>
+            <h3>Aceleração Nativa HVF</h3>
+            <p>Executa o Windows 11 ARM64 diretamente na CPU Apple Silicon com <code>-accel hvf</code> e firmware UEFI EDK2, evitando o overhead de emulação por software.</p>
+          </article>
+
+          <article class="glass-card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+            </div>
+            <h3>Disco NVMe + Rede VirtIO</h3>
+            <p>Armazenamento virtual em controlador NVMe reconhecido nativamente pelo instalador do Windows, combinado com placas de rede VirtIO e USB para conectividade imediata.</p>
+          </article>
+
+          <article class="glass-card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+            </div>
+            <h3>Janela Redimensionável &amp; VirtIO-GPU</h3>
+            <p>Display Cocoa configurado com <code>zoom-to-fit=on</code> e placa gráfica VirtIO-GPU para redimensionamento fluido e ótima nitidez em telas Retina.</p>
+          </article>
+
+          <article class="glass-card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+            </div>
+            <h3>Provisionamento Automático</h3>
+            <p>Geração automatizada de <code>autounattend.xml</code> e disco auxiliar de provisionamento via <code>hdiutil</code> para agilizar o setup inicial do Windows 11 ARM64.</p>
+          </article>
+
+          <article class="glass-card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+            </div>
+            <h3>Snapshots QCOW2</h3>
+            <p>Crie, restaure e gerencie pontos de restauração diretamente pela interface antes de testar atualizações ou instalar novos softwares no Windows.</p>
+          </article>
+
+          <article class="glass-card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18"/></svg>
+            </div>
+            <h3>Interface Nativa SwiftUI</h3>
+            <p>App leve desenvolvido em Swift 6 e SwiftUI com assistente de criação, controle de energia via QMP, pastas compartilhadas e monitoramento de logs em tempo real.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Guia Rápido -->
+    <section id="guia-rapido">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">Guia Rápido</span>
+          <h2>Do zero ao Windows 11 em 4 passos</h2>
+          <p>Copie os comandos abaixo e coloque sua máquina virtual no ar em poucos minutos.</p>
+        </div>
+
+        <div class="steps-grid">
+          <article class="glass-card step-card">
+            <div class="step-header">
+              <span class="step-number">1</span>
+              <h3>Instalar QEMU via Homebrew</h3>
+            </div>
+            <p>Instale o QEMU (motor de virtualização ARM64 com suporte a HVF) no seu Mac Apple Silicon.</p>
+            <div class="code-box"><code>brew install qemu</code><button class="copy-btn" data-copy="brew install qemu" type="button">Copiar</button></div>
+          </article>
+
+          <article class="glass-card step-card">
+            <div class="step-header">
+              <span class="step-number">2</span>
+              <h3>Compilar e assinar o <code>.app</code></h3>
+            </div>
+            <p>Execute o script de build na raiz do repositório para compilar em release e aplicar o entitlement de hypervisor.</p>
+            <div class="code-box"><code>./Scripts/build-app.sh &amp;&amp; open dist/WindowsForMac.app</code><button class="copy-btn" data-copy="./Scripts/build-app.sh && open dist/WindowsForMac.app" type="button">Copiar</button></div>
+          </article>
+
+          <article class="glass-card step-card">
+            <div class="step-header">
+              <span class="step-number">3</span>
+              <h3>Criar a VM no Assistente</h3>
+            </div>
+            <p>No WinMac VM, clique em <strong>Nova VM</strong>, selecione a ISO oficial do Windows 11 ARM64, anexe a ISO <code>virtio-win.iso</code>, ajuste CPU/RAM e inicie a instalação no disco NVMe.</p>
+          </article>
+
+          <article class="glass-card step-card">
+            <div class="step-header">
+              <span class="step-number">4</span>
+              <h3>Instalar drivers VirtIO ARM64</h3>
+            </div>
+            <p>Dentro do Windows 11, abra o Prompt como Administrador e instale os drivers VirtIO ARM64 (ajuste a letra da unidade se necessário):</p>
+            <div class="code-box"><code>pnputil /add-driver E:\*.inf /subdirs /install</code><button class="copy-btn" data-copy="pnputil /add-driver E:\*.inf /subdirs /install" type="button">Copiar</button></div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Arquitetura Modular -->
+    <section id="arquitetura">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">Arquitetura Modular</span>
+          <h2>Quatro módulos SwiftPM desacoplados</h2>
+          <p>Código limpo, testável e organizado para facilitar contribuições e manutenção contínua.</p>
+        </div>
+
+        <div class="arch-flow">
+          <article class="arch-card">
+            <span class="arch-tag">VMCore</span>
+            <h3>Modelos &amp; Ambiente</h3>
+            <p>Contratos <code>VMConfig</code> e <code>VMState</code>, persistência JSON via <code>VMStore</code> e verificação de dependências do host com <code>EnvironmentChecker</code>.</p>
+          </article>
+
+          <article class="arch-card">
+            <span class="arch-tag">HypervisorBridge</span>
+            <h3>Motor QEMU + HVF</h3>
+            <p><code>QEMUArgumentBuilder</code>, <code>QEMURunner</code>, cliente JSON-RPC <code>QMPClient</code>, gerenciamento de discos/snapshots QCOW2 e suporte a <code>swtpm</code>.</p>
+          </article>
+
+          <article class="arch-card">
+            <span class="arch-tag">WindowsProvisioner</span>
+            <h3>Provisionamento</h3>
+            <p><code>WindowsPreset</code> para alocação inteligente de recursos, geração de <code>autounattend.xml</code> e montagem de imagem auxiliar via <code>hdiutil</code>.</p>
+          </article>
+
+          <article class="arch-card">
+            <span class="arch-tag">WindowsForMacApp</span>
+            <h3>Interface SwiftUI</h3>
+            <p>Aplicativo macOS completo com barra lateral, assistente guiado, controles de ciclo de vida, snapshots, pastas compartilhadas e logs em tempo real.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Requisitos do Sistema -->
+    <section id="requisitos">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">Requisitos do Sistema</span>
+          <h2>O que você precisa para começar</h2>
+        </div>
+
+        <div class="req-grid">
+          <div class="req-item">
+            <strong>Mac Apple Silicon</strong>
+            <span>Chips M1, M2, M3 ou M4 (arquitetura <code>arm64</code>)</span>
+          </div>
+          <div class="req-item">
+            <strong>macOS 14+</strong>
+            <span>macOS Sonoma ou superior com Xcode Command Line Tools</span>
+          </div>
+          <div class="req-item">
+            <strong>Homebrew + QEMU</strong>
+            <span><code>brew install qemu</code> para aceleração HVF e UEFI EDK2</span>
+          </div>
+          <div class="req-item">
+            <strong>ISO Windows 11 ARM64</strong>
+            <span>Imagem oficial ARM64 + ISO <code>virtio-win.iso</code> recomendada</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <p>
+        Desenvolvido por <strong>Professor Rafael Selvagio</strong> &bull; Projeto open-source
+        <span class="repo-tag">winmac-vm</span>
+      </p>
+    </div>
+  </footer>
+
+  <script>
+    document.querySelectorAll('.copy-btn').forEach(function (button) {
+      button.addEventListener('click', function () {
+        var text = button.getAttribute('data-copy') || '';
+        if (!navigator.clipboard) {
+          var textarea = document.createElement('textarea');
+          textarea.value = text;
+          document.body.appendChild(textarea);
+          textarea.select();
+          document.execCommand('copy');
+          document.body.removeChild(textarea);
+          markCopied(button);
+          return;
+        }
+        navigator.clipboard.writeText(text).then(function () {
+          markCopied(button);
+        });
+      });
+    });
+
+    function markCopied(button) {
+      var original = button.textContent;
+      button.textContent = 'Copiado!';
+      button.classList.add('copied');
+      setTimeout(function () {
+        button.textContent = original;
+        button.classList.remove('copied');
+      }, 1800);
+    }
+  </script>
+</body>
+</html>
