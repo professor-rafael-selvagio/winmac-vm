@@ -145,8 +145,6 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
     public var bootFromISOFirst: Bool
     public var enableWebDAVSharing: Bool
     public var webDAVPort: Int
-    public var enableRDPForwarding: Bool
-    public var rdpPort: Int
     public var createdAt: Date
 
     public init(
@@ -170,8 +168,6 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         bootFromISOFirst: Bool = false,
         enableWebDAVSharing: Bool = true,
         webDAVPort: Int = 9843,
-        enableRDPForwarding: Bool = true,
-        rdpPort: Int = 3389,
         createdAt: Date = Date()
     ) {
         self.id = id
@@ -194,8 +190,6 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         self.bootFromISOFirst = bootFromISOFirst
         self.enableWebDAVSharing = enableWebDAVSharing
         self.webDAVPort = webDAVPort
-        self.enableRDPForwarding = enableRDPForwarding
-        self.rdpPort = rdpPort
         self.createdAt = createdAt
     }
 
@@ -220,8 +214,6 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         case bootFromISOFirst
         case enableWebDAVSharing
         case webDAVPort
-        case enableRDPForwarding
-        case rdpPort
         case createdAt
     }
 
@@ -247,8 +239,6 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         self.bootFromISOFirst = try container.decodeIfPresent(Bool.self, forKey: .bootFromISOFirst) ?? false
         self.enableWebDAVSharing = try container.decodeIfPresent(Bool.self, forKey: .enableWebDAVSharing) ?? true
         self.webDAVPort = try container.decodeIfPresent(Int.self, forKey: .webDAVPort) ?? 9843
-        self.enableRDPForwarding = try container.decodeIfPresent(Bool.self, forKey: .enableRDPForwarding) ?? true
-        self.rdpPort = try container.decodeIfPresent(Int.self, forKey: .rdpPort) ?? 3389
         self.createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
     }
 }

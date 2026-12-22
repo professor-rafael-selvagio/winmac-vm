@@ -111,19 +111,17 @@ public struct QEMUArgumentBuilder: Sendable {
             ])
         }
 
-        // Network NAT (VirtIO) + optional SMB share + optional RDP port forwarding (127.0.0.1:<rdpPort> -> guest:3389)
+        // Network NAT (VirtIO) + optional SMB share for first shared folder when Samba (smbd) is installed
         let validSharedFolders = config.sharedFolders.filter { !$0.hostPath.isEmpty }
-        var netdevOptions = "user,id=net0"
         if let firstFolder = validSharedFolders.first, smbServerPath != nil {
-            netdevOptions += ",smb=\(firstFolder.hostPath)"
+            args.append(contentsOf: [
+                "-netdev", "user,id=net0,smb=\(firstFolder.hostPath)",
+            ])
+        } else {
+            args.append(contentsOf: [
+                "-netdev", "user,id=net0",
+            ])
         }
-        if config.enableRDPForwarding {
-            let hostPort = max(1024, min(65535, config.rdpPort))
-            netdevOptions += ",hostfwd=tcp:127.0.0.1:\(hostPort)-:3389"
-        }
-        args.append(contentsOf: [
-            "-netdev", netdevOptions,
-        ])
         args.append(contentsOf: [
             "-device", "virtio-net-pci,netdev=net0",
         ])

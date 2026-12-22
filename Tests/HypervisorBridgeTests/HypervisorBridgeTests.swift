@@ -155,7 +155,7 @@ struct HypervisorBridgeTests {
         #expect(containsPair(args, "-chardev", "spicevmc,id=vdagent,name=vdagent"))
         #expect(containsPair(args, "-device", "virtserialport,chardev=vdagent,name=com.redhat.spice.0"))
 
-        #expect(containsPair(args, "-netdev", "user,id=net0,smb=/Users/test/Reports,hostfwd=tcp:127.0.0.1:3389-:3389"))
+        #expect(containsPair(args, "-netdev", "user,id=net0,smb=/Users/test/Reports"))
         #expect(containsPair(args, "-device", "virtio-net-pci,netdev=net0"))
         #expect(containsPair(args, "-netdev", "user,id=net1"))
         #expect(containsPair(args, "-device", "usb-net,netdev=net1"))
@@ -165,7 +165,7 @@ struct HypervisorBridgeTests {
             paths: paths,
             smbServerPath: nil
         )
-        #expect(containsPair(argsWithoutSMB, "-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:3389-:3389"))
+        #expect(containsPair(argsWithoutSMB, "-netdev", "user,id=net0"))
 
         #expect(containsPair(args, "-virtfs", "local,path=/Users/test/Reports,mount_tag=Reports___Data,security_model=mapped-xattr"))
         #expect(containsPair(args, "-virtfs", "local,path=/Users/test/Archive,mount_tag=ReadOnlyArchive,security_model=mapped-xattr,readonly=on"))
