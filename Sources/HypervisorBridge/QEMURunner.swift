@@ -218,6 +218,12 @@ public final class QEMURunner: @unchecked Sendable {
         emitLog(level: .info, message: "Teclas enviadas via QMP: \(keys.joined(separator: "+"))")
     }
 
+    public func typeText(_ text: String) throws {
+        let client = try activeQMPClient()
+        try client.typeText(text)
+        emitLog(level: .info, message: "Texto digitado na VM via QMP (\(text.count) caracteres).")
+    }
+
     public func runtimeMetrics() -> VMRuntimeMetrics? {
         guard let pid = processID else { return nil }
 

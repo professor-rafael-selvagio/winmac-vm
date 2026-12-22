@@ -355,6 +355,27 @@ public final class AppViewModel: ObservableObject {
         }
     }
 
+    public func pasteMacClipboard(to id: UUID) {
+        guard let runner = runners[id] else {
+            alertMessage = "A VM precisa estar em execução para colar texto do Mac."
+            return
+        }
+        guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else {
+            alertMessage = "A área de transferência do Mac está vazia."
+            return
+        }
+        appendLog(VMLogEntry(level: .info, message: "Enviando \(text.count) caracteres da área de transferência do Mac para a VM..."), for: id)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            do {
+                try runner.typeText(text)
+            } catch {
+                Task { @MainActor [weak self] in
+                    self?.alertMessage = "Falha ao digitar texto na VM: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
     public func refreshDiskUsage(for id: UUID) {
         let diskURL = store.diskImageURL(for: id)
         guard FileManager.default.fileExists(atPath: diskURL.path),

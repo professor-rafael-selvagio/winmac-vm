@@ -153,6 +153,15 @@ struct VMDetailView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .help("Abrir caixa Executar (Win+R)")
+
+                Button {
+                    viewModel.pasteMacClipboard(to: vm.id)
+                } label: {
+                    Label("Colar do Mac", systemImage: "doc.on.clipboard")
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .help("Digitar o texto copiado no Mac dentro da VM (via QMP)")
             }
         }
         .padding(.horizontal, 20)
