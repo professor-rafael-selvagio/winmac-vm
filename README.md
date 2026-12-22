@@ -52,7 +52,27 @@ O projeto foi estruturado de forma modular em SwiftPM com quatro módulos princi
 
 ---
 
-## Como compilar e executar
+## Instalação Rápida (Recomendado)
+
+### Opção 1 — Via Homebrew Cask (sem aviso do Gatekeeper + instala QEMU automaticamente)
+
+```bash
+brew install --cask --no-quarantine professor-rafael-selvagio/winmac-vm/winmac-vm
+```
+
+### Opção 2 — Instalador `.dmg` direto
+
+1. Baixe [WinMacVM-1.0.0-arm64.dmg](https://github.com/professor-rafael-selvagio/winmac-vm/releases/download/v1.0.0/WinMacVM-1.0.0-arm64.dmg) e arraste `WindowsForMac.app` para a pasta **Aplicativos**.
+2. Como este é um projeto open-source sem notarização paga Apple Developer, na primeira abertura o macOS pode exibir o alerta do Gatekeeper. Para liberar uma única vez:
+   - Vá em **Ajustes do Sistema → Privacidade e Segurança → Abrir Mesmo Assim**, **ou**
+   - Execute no Terminal:
+     ```bash
+     xattr -cr /Applications/WindowsForMac.app
+     ```
+
+---
+
+## Como compilar a partir do código-fonte
 
 A partir da raiz do repositório, execute o script de build para compilar e empacotar o aplicativo macOS:
 

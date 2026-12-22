@@ -631,6 +631,20 @@
           </a>
         </div>
 
+        <div style="max-width: 780px; margin: 26px auto 0; text-align: left; background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 14px; padding: 18px 20px; box-shadow: 0 12px 30px rgba(0,0,0,0.3);">
+          <div style="font-size: 0.85rem; font-weight: 600; color: #38bdf8; margin-bottom: 8px;">
+            Instalação recomendada via Homebrew (sem aviso do Gatekeeper + instala QEMU automaticamente)
+          </div>
+          <div class="code-block" style="margin: 0 0 14px 0;">
+            <code>brew install --cask --no-quarantine professor-rafael-selvagio/winmac-vm/winmac-vm</code>
+            <button type="button" class="copy-btn" data-copy="brew install --cask --no-quarantine professor-rafael-selvagio/winmac-vm/winmac-vm">Copiar</button>
+          </div>
+          <div style="font-size: 0.84rem; color: #cbd5e1; line-height: 1.55;">
+            <strong style="color: #f8fafc;">Baixou o .dmg pelo navegador?</strong> Como o app é open-source (sem assinatura paga Apple Developer), na 1ª abertura o macOS pode exibir um alerta do Gatekeeper. Para liberar uma única vez, vá em <strong>Ajustes do Sistema → Privacidade e Segurança → Abrir Mesmo Assim</strong> ou execute no Terminal:
+            <code style="background: rgba(11, 17, 32, 0.9); padding: 2px 6px; border-radius: 5px; color: #38bdf8; font-size: 0.82rem;">xattr -cr /Applications/WindowsForMac.app</code>
+          </div>
+        </div>
+
         <div class="window-mock" aria-label="Prévia conceitual da interface do WinMac VM">
           <div class="window-titlebar">
             <div class="traffic-lights" aria-hidden="true">
