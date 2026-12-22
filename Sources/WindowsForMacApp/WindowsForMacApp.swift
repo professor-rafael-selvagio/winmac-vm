@@ -25,12 +25,23 @@ struct WindowsForMacApp: App {
                         viewModel.showingUpdateSheet = true
                         viewModel.checkForUpdates(silent: false)
                     } label: {
-                        Label(
-                            viewModel.availableUpdate != nil ? "Atualizar (\(viewModel.availableUpdate!.tagName))" : "Atualizações",
-                            systemImage: viewModel.availableUpdate != nil ? "arrow.down.circle.fill" : "arrow.triangle.2.circlepath"
-                        )
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 14))
+                                .padding(2)
+                            if viewModel.availableUpdate != nil {
+                                Circle()
+                                    .fill(Color.blue)
+                                    .frame(width: 7, height: 7)
+                                    .offset(x: 2, y: -1)
+                            }
+                        }
                     }
-                    .help("Verificar atualizações do WinMac VM no GitHub")
+                    .help(
+                        viewModel.availableUpdate != nil
+                            ? "Nova atualização disponível (\(viewModel.availableUpdate!.tagName)) — clique para atualizar"
+                            : "Verificar atualizações do WinMac VM no GitHub"
+                    )
 
                     Button {
                         viewModel.refreshEnvironment()

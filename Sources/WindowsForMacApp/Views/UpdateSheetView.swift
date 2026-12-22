@@ -149,5 +149,15 @@ struct UpdateSheetView: View {
             .padding(16)
         }
         .frame(width: 540, height: 440)
+        .alert("Atualização Concluída", isPresented: $viewModel.showRelaunchPrompt) {
+            Button("Reabrir Agora") {
+                viewModel.relaunchApp()
+            }
+            Button("Depois", role: .cancel) {
+                viewModel.showRelaunchPrompt = false
+            }
+        } message: {
+            Text("A nova versão do WinMac VM foi instalada com sucesso. Deseja fechar e reabrir o aplicativo agora?")
+        }
     }
 }

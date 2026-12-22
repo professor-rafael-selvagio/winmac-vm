@@ -28,6 +28,7 @@ public final class AppViewModel: ObservableObject {
     @Published public var showingUpdateSheet: Bool = false
     @Published public var isUpdatingViaBrew: Bool = false
     @Published public var updateBrewLogs: String = ""
+    @Published public var showRelaunchPrompt: Bool = false
     @Published public var alertMessage: String?
     @Published public var showingCreateWizard = false
     @Published public var showingSettings = false
@@ -42,6 +43,9 @@ public final class AppViewModel: ObservableObject {
         self.store = store
         self.environment = EnvironmentChecker.inspect()
         loadVMs()
+        Task { @MainActor [weak self] in
+            self?.checkForUpdates(silent: true)
+        }
     }
 
     // MARK: - Computed Helpers
@@ -127,9 +131,10 @@ public final class AppViewModel: ObservableObject {
                     guard let self else { return }
                     self.isUpdatingViaBrew = false
                     if exitCode == 0 {
-                        self.updateBrewLogs.append("\n==> Atualização concluída! Feche e abra novamente o WinMac VM para usar a nova versão.\n")
+                        self.updateBrewLogs.append("\n==> Atualização concluída! Pronto para reabrir o WinMac VM.\n")
                         self.availableUpdate = nil
-                        self.updateStatusMessage = "Atualização instalada com sucesso! Reinicie o WinMac VM."
+                        self.updateStatusMessage = "Atualização instalada com sucesso!"
+                        self.showRelaunchPrompt = true
                     } else {
                         self.updateBrewLogs.append("\n==> Falha na atualização (código \(exitCode)). Tente baixar o .dmg manualmente.\n")
                     }
@@ -142,6 +147,22 @@ public final class AppViewModel: ObservableObject {
                 }
             }
         }
+    }
+
+    public func relaunchApp() {
+        stopAllRunningVMs()
+
+        let installedAppPath = "/Applications/WinMac VM.app"
+        let targetAppPath = FileManager.default.fileExists(atPath: installedAppPath)
+            ? installedAppPath
+            : Bundle.main.bundlePath
+
+        let relauncher = Process()
+        relauncher.executableURL = URL(fileURLWithPath: "/bin/sh")
+        relauncher.arguments = ["-c", "sleep 0.6; open -n \"\(targetAppPath)\""]
+        try? relauncher.run()
+
+        NSApplication.shared.terminate(nil)
     }
 
     public var selectedVM: VMConfig? {
