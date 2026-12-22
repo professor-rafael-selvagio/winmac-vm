@@ -75,7 +75,7 @@ struct HypervisorBridgeTests {
         #expect(containsPair(args, "-tpmdev", "emulator,id=tpm0,chardev=chrtpm"))
         #expect(containsPair(args, "-device", "tpm-tis-device,tpmdev=tpm0"))
 
-        #expect(containsPair(args, "-device", "virtio-gpu-pci,xres=1440,yres=900"))
+        #expect(containsPair(args, "-device", "virtio-gpu-pci,edid=off,xres=1440,yres=900"))
         #expect(containsPair(args, "-display", "cocoa,show-cursor=on,zoom-to-fit=on"))
 
         #expect(containsPair(args, "-device", "qemu-xhci"))

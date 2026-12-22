@@ -142,9 +142,12 @@ public struct QEMUArgumentBuilder: Sendable {
             ])
         }
 
-        // Display & GPU (virtio-gpu-pci as primary display with EDK2 UEFI + viogpudo support)
+        // Display & GPU — edid=off locks the guest resolution to xres x yres on every boot
+        // (prevents macOS Retina Cocoa resize events from scrambling Windows resolution at startup),
+        // while zoom-to-fit=on still lets the user freely resize the macOS window.
+        let res = config.displayResolution
         args.append(contentsOf: [
-            "-device", "virtio-gpu-pci,xres=1440,yres=900",
+            "-device", "virtio-gpu-pci,edid=off,xres=\(res.width),yres=\(res.height)",
         ])
 
         switch config.displayMode {

@@ -43,6 +43,46 @@ public enum VMDisplayMode: String, Codable, CaseIterable, Sendable, Identifiable
     }
 }
 
+public enum VMDisplayResolution: String, Codable, CaseIterable, Sendable, Identifiable {
+    case hd1280x800 = "1280x800"
+    case wxga1440x900 = "1440x900"
+    case wsxga1680x1050 = "1680x1050"
+    case fhd1920x1080 = "1920x1080"
+    case wuxga1920x1200 = "1920x1200"
+
+    public var id: String { rawValue }
+
+    public var width: Int {
+        switch self {
+        case .hd1280x800: return 1280
+        case .wxga1440x900: return 1440
+        case .wsxga1680x1050: return 1680
+        case .fhd1920x1080: return 1920
+        case .wuxga1920x1200: return 1920
+        }
+    }
+
+    public var height: Int {
+        switch self {
+        case .hd1280x800: return 800
+        case .wxga1440x900: return 900
+        case .wsxga1680x1050: return 1050
+        case .fhd1920x1080: return 1080
+        case .wuxga1920x1200: return 1200
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .hd1280x800: return "1280 × 800 — Compacto (MacBook 13\")"
+        case .wxga1440x900: return "1440 × 900 — Recomendado"
+        case .wsxga1680x1050: return "1680 × 1050 — Amplo"
+        case .fhd1920x1080: return "1920 × 1080 — Full HD (16:9)"
+        case .wuxga1920x1200: return "1920 × 1200 — Full HD+ (16:10)"
+        }
+    }
+}
+
 public struct SharedFolder: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
@@ -69,6 +109,7 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
     public var provisioningImagePath: String?
     public var sharedFolders: [SharedFolder]
     public var displayMode: VMDisplayMode
+    public var displayResolution: VMDisplayResolution
     public var enableAudio: Bool
     public var enableTPM: Bool
     public var enableAutoProvisioning: Bool
@@ -90,6 +131,7 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         provisioningImagePath: String? = nil,
         sharedFolders: [SharedFolder] = [],
         displayMode: VMDisplayMode = .cocoa,
+        displayResolution: VMDisplayResolution = .wxga1440x900,
         enableAudio: Bool = true,
         enableTPM: Bool = false,
         enableAutoProvisioning: Bool = true,
@@ -110,6 +152,7 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         self.provisioningImagePath = provisioningImagePath
         self.sharedFolders = sharedFolders
         self.displayMode = displayMode
+        self.displayResolution = displayResolution
         self.enableAudio = enableAudio
         self.enableTPM = enableTPM
         self.enableAutoProvisioning = enableAutoProvisioning
@@ -132,6 +175,7 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         case provisioningImagePath
         case sharedFolders
         case displayMode
+        case displayResolution
         case enableAudio
         case enableTPM
         case enableAutoProvisioning
@@ -155,6 +199,7 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         self.provisioningImagePath = try container.decodeIfPresent(String.self, forKey: .provisioningImagePath)
         self.sharedFolders = try container.decodeIfPresent([SharedFolder].self, forKey: .sharedFolders) ?? []
         self.displayMode = try container.decodeIfPresent(VMDisplayMode.self, forKey: .displayMode) ?? .cocoa
+        self.displayResolution = try container.decodeIfPresent(VMDisplayResolution.self, forKey: .displayResolution) ?? .wxga1440x900
         self.enableAudio = try container.decodeIfPresent(Bool.self, forKey: .enableAudio) ?? true
         self.enableTPM = try container.decodeIfPresent(Bool.self, forKey: .enableTPM) ?? false
         self.enableAutoProvisioning = try container.decodeIfPresent(Bool.self, forKey: .enableAutoProvisioning) ?? true

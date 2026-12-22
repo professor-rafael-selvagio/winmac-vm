@@ -12,6 +12,7 @@ struct SettingsSheetView: View {
         @Published var cpuCores: Int = 4
         @Published var memoryGB: Int = 4
         @Published var displayMode: VMDisplayMode = .cocoa
+        @Published var displayResolution: VMDisplayResolution = .wxga1440x900
         @Published var enableAudio: Bool = true
         @Published var enableTPM: Bool = true
         @Published var enableRetinaScaling: Bool = true
@@ -80,6 +81,12 @@ struct SettingsSheetView: View {
                     Picker("Modo de Display", selection: $form.displayMode) {
                         ForEach(VMDisplayMode.allCases) { mode in
                             Text(mode.displayName).tag(mode)
+                        }
+                    }
+
+                    Picker("Resolução Fixa", selection: $form.displayResolution) {
+                        ForEach(VMDisplayResolution.allCases) { resolution in
+                            Text(resolution.displayName).tag(resolution)
                         }
                     }
 
@@ -157,6 +164,7 @@ struct SettingsSheetView: View {
             form.cpuCores = vm.cpuCores
             form.memoryGB = vm.memoryGB
             form.displayMode = vm.displayMode
+            form.displayResolution = vm.displayResolution
             form.enableAudio = vm.enableAudio
             form.enableTPM = vm.enableTPM
             form.enableRetinaScaling = vm.enableRetinaScaling
@@ -174,6 +182,7 @@ struct SettingsSheetView: View {
         updated.cpuCores = form.cpuCores
         updated.memoryGB = form.memoryGB
         updated.displayMode = form.displayMode
+        updated.displayResolution = form.displayResolution
         updated.enableAudio = form.enableAudio
         updated.enableTPM = form.enableTPM
         updated.enableRetinaScaling = form.enableRetinaScaling
