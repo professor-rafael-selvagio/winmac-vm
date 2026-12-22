@@ -143,15 +143,14 @@ public struct QEMUArgumentBuilder: Sendable {
         }
 
         // Display & GPU
-        // For macOS Cocoa display, use bochs-display with explicit xres/yres/xmax/ymax + 32 MB vgamem:
-        // supported natively by EDK2 UEFI (up to 1920x1200+) and Windows 11 ARM64 Basic Display Adapter
-        // without external viogpudo drivers, avoiding black screens and 800x600 resets while keeping zoom-to-fit.
+        // For macOS Cocoa display, use ramfb (native EDK2 ArmVirt UEFI GOP framebuffer — works out of the box
+        // on Windows 11 ARM64 and Linux without external GPU drivers and supports up to 1920x1200+ via UEFI OVMF settings).
         // For SPICE display, use virtio-gpu-pci with EDID + vdagent.
         let res = config.displayResolution
         switch config.displayMode {
         case .cocoa:
             args.append(contentsOf: [
-                "-device", "bochs-display,edid=on,xres=\(res.width),yres=\(res.height),xmax=\(res.width),ymax=\(res.height),vgamem=33554432",
+                "-device", "ramfb",
                 "-display", "cocoa,show-cursor=on,zoom-to-fit=on",
             ])
         case .spice:

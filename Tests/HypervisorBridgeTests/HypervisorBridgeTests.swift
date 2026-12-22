@@ -75,7 +75,7 @@ struct HypervisorBridgeTests {
         #expect(containsPair(args, "-tpmdev", "emulator,id=tpm0,chardev=chrtpm"))
         #expect(containsPair(args, "-device", "tpm-tis-device,tpmdev=tpm0"))
 
-        #expect(containsPair(args, "-device", "bochs-display,edid=on,xres=1440,yres=900,xmax=1440,ymax=900,vgamem=33554432"))
+        #expect(containsPair(args, "-device", "ramfb"))
         #expect(containsPair(args, "-display", "cocoa,show-cursor=on,zoom-to-fit=on"))
 
         #expect(containsPair(args, "-device", "qemu-xhci"))
