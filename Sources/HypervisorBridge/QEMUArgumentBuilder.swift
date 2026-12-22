@@ -142,21 +142,20 @@ public struct QEMUArgumentBuilder: Sendable {
             ])
         }
 
-        // Display & GPU — edid=on is required by Windows viogpudo to expose resolutions,
-        // and omitting zoom-to-fit=on at boot prevents macOS Cocoa from overriding xres/yres
-        // during startup (users can still toggle View -> Zoom To Fit in the QEMU menu bar).
+        // Display & GPU
+        // For macOS Cocoa display, use ramfb (native UEFI GOP framebuffer — works out of the box
+        // on Windows 11 ARM64 and Linux without external GPU drivers and never hits viogpudo black-screen/800x600 bugs).
+        // For SPICE display, use virtio-gpu-pci with EDID + vdagent.
         let res = config.displayResolution
-        args.append(contentsOf: [
-            "-device", "virtio-gpu-pci,edid=on,xres=\(res.width),yres=\(res.height)",
-        ])
-
         switch config.displayMode {
         case .cocoa:
             args.append(contentsOf: [
-                "-display", "cocoa,show-cursor=on",
+                "-device", "ramfb",
+                "-display", "cocoa,show-cursor=on,zoom-to-fit=on",
             ])
         case .spice:
             args.append(contentsOf: [
+                "-device", "virtio-gpu-pci,edid=on,xres=\(res.width),yres=\(res.height)",
                 "-spice", "port=5930,addr=127.0.0.1,disable-ticketing=on",
                 "-device", "virtio-serial-pci",
                 "-chardev", "spicevmc,id=vdagent,name=vdagent",
