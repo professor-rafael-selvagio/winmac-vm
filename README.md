@@ -1,7 +1,13 @@
+<p align="center">
+  <img src="docs/assets/logo.png" alt="WinMac VM Logo" width="128" style="border-radius: 26px;" />
+</p>
+
 # WinMac VM — Windows 11 no Mac Apple Silicon
 
 **Autor:** Professor Rafael Selvagio  
-**Repositório:** `winmac-vm`
+**Repositório:** [professor-rafael-selvagio/winmac-vm](https://github.com/professor-rafael-selvagio/winmac-vm)  
+**Página do Projeto:** https://professor-rafael-selvagio.github.io/winmac-vm/  
+**Instalador macOS (Apple Silicon):** [Baixar WinMacVM-1.0.0-arm64.dmg](https://github.com/professor-rafael-selvagio/winmac-vm/releases/download/v1.0.0/WinMacVM-1.0.0-arm64.dmg)
 
 O **WinMac VM** é um aplicativo nativo para macOS (Apple Silicon) desenvolvido em **Swift e SwiftUI** para criar, gerenciar e executar máquinas virtuais **Windows 11 ARM64** com aceleração por hardware nativa da Apple (**Hypervisor Framework / HVF**) via **QEMU**, oferecendo disco NVMe, gráficos VirtIO-GPU redimensionáveis, provisionamento automático, snapshots QCOW2 e compartilhamento de pastas entre macOS e Windows.
 

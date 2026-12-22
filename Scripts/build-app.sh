@@ -33,6 +33,9 @@ mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp "$BINARY_SOURCE" "$MACOS_DIR/${APP_NAME}"
 chmod +x "$MACOS_DIR/${APP_NAME}"
 cp "$INFO_PLIST_SOURCE" "$CONTENTS_DIR/Info.plist"
+if [[ -f "$PROJECT_ROOT/Resources/AppIcon.icns" ]]; then
+    cp "$PROJECT_ROOT/Resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+fi
 printf 'APPL????' > "$CONTENTS_DIR/PkgInfo"
 
 echo "==> Signing app bundle with entitlements..."

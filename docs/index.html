@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>WinMac VM — Windows 11 ARM64 nativo no Mac Apple Silicon</title>
+  <link rel="icon" type="image/png" href="assets/favicon.png" />
   <meta name="description" content="WinMac VM: aplicativo nativo em SwiftUI para virtualizar Windows 11 ARM64 no Mac Apple Silicon com QEMU + HVF, disco NVMe, VirtIO-GPU e snapshots QCOW2. Desenvolvido por Professor Rafael Selvagio." />
   <style>
     :root {
@@ -586,7 +587,7 @@
   <header class="navbar">
     <div class="container navbar-inner">
       <a href="#" class="brand">
-        <span class="brand-icon">WM</span>
+        <img src="assets/logo.png" alt="WinMac VM Logo" style="width: 34px; height: 34px; border-radius: 9px; box-shadow: 0 4px 14px rgba(56, 189, 248, 0.35);" />
         <span>WinMac VM</span>
       </a>
       <nav class="nav-links" aria-label="Navegação principal">
@@ -602,6 +603,10 @@
     <!-- Hero -->
     <section class="hero">
       <div class="container">
+        <div style="margin-bottom: 22px;">
+          <img src="assets/logo.png" alt="WinMac VM App Icon" style="width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 18px 40px rgba(34, 211, 238, 0.25), 0 0 0 1px rgba(148, 163, 184, 0.2);" />
+        </div>
+
         <div class="author-badge">
           <span class="dot" aria-hidden="true"></span>
           <span>Por <strong>Professor Rafael Selvagio</strong></span>
@@ -617,7 +622,10 @@
         </p>
 
         <div class="hero-actions">
-          <a href="#guia-rapido" class="btn btn-primary">Começar Agora</a>
+          <a href="https://github.com/professor-rafael-selvagio/winmac-vm/releases/download/v1.0.0/WinMacVM-1.0.0-arm64.dmg" class="btn btn-primary">
+            ⬇ Baixar Instalador (.dmg) v1.0.0
+          </a>
+          <a href="#guia-rapido" class="btn btn-secondary">Guia Rápido</a>
           <a href="https://github.com/professor-rafael-selvagio/winmac-vm" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">
             Ver no GitHub
           </a>
