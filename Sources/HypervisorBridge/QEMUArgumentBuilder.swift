@@ -41,7 +41,8 @@ public struct QEMUArgumentBuilder: Sendable {
         config: VMConfig,
         paths: QEMURunPaths,
         smbServerPath: String? = QEMUArgumentBuilder.detectSMBServerPath(),
-        allowHVFTPM: Bool = false
+        allowHVFTPM: Bool = false,
+        spicePort: UInt16 = 5930
     ) -> [String] {
         var args: [String] = []
 
@@ -169,7 +170,7 @@ public struct QEMUArgumentBuilder: Sendable {
         case .spice:
             args.append(contentsOf: [
                 "-device", "virtio-gpu-pci,edid=on,xres=\(res.width),yres=\(res.height)",
-                "-spice", "port=5930,addr=127.0.0.1,disable-ticketing=on",
+                "-spice", "port=\(spicePort),addr=127.0.0.1,disable-ticketing=on",
                 "-device", "virtio-serial-pci",
                 "-chardev", "spicevmc,id=vdagent,name=vdagent",
                 "-device", "virtserialport,chardev=vdagent,name=com.redhat.spice.0",

@@ -259,5 +259,31 @@ struct VMCoreTests {
         #expect(info.tagName == "v1.1.1")
         #expect(info.title == "WinMac VM v1.1.1 (Apple Silicon)")
         #expect(info.dmgDownloadURL?.absoluteString == "https://example.com/WinMacVM-1.1.1-arm64.dmg")
+        #expect(info.sha256DownloadURL?.absoluteString == "https://example.com/WinMacVM-1.1.1-arm64.dmg.sha256")
+    }
+
+    @Test("UpdateChecker computes, parses, and verifies SHA-256 checksums")
+    func updateCheckerSHA256Verification() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SHA256Tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileURL = tempDir.appendingPathComponent("sample.bin")
+        let payload = Data("winmac-vm-v1.2.0-sha256-test".utf8)
+        try payload.write(to: fileURL)
+
+        let computed = try UpdateChecker.computeSHA256(for: fileURL)
+        #expect(computed.count == 64)
+        #expect(computed == computed.lowercased())
+
+        let shasumOutput = "\(computed.uppercased())  WinMacVM-1.2.0-arm64.dmg\n"
+        let parsed = UpdateChecker.parseSHA256Checksum(shasumOutput)
+        #expect(parsed == computed)
+        #expect(UpdateChecker.parseSHA256Checksum("invalid-checksum") == nil)
+
+        #expect(try UpdateChecker.verifySHA256(of: fileURL, expectedHex: computed.uppercased()))
+        let wrongHex = String(repeating: "0", count: 64)
+        #expect(try !UpdateChecker.verifySHA256(of: fileURL, expectedHex: wrongHex))
     }
 }

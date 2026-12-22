@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import VMCore
 
@@ -22,20 +23,33 @@ public enum QEMURunnerError: Error, LocalizedError, Sendable {
 }
 
 public final class QEMURunner: @unchecked Sendable {
+    private struct CPUSample {
+        let pid: Int32
+        let cpuTimeNs: UInt64
+        let wallTimeNs: UInt64
+    }
+
     public var onStatusChange: (@Sendable (VMStatus) -> Void)?
     public var onLog: (@Sendable (VMLogEntry) -> Void)?
     public var allowHVFTPM: Bool = false
+    public private(set) var activeWebDAVPort: UInt16?
+    public private(set) var activeSpicePort: UInt16?
 
     private let lock = NSLock()
+    private let logWriter: VMLogFileWriter
     private var process: Process?
     private var tpmManager = TPMManager()
     private let webDAVServer = WebDAVServer()
     private var qmpClient: QMPClient?
     private var activeQMPSocketURL: URL?
+    private var activeVMID: UUID?
+    private var lastCPUSample: CPUSample?
     private var status: VMStatus = .stopped
     private var isStoppingIntentionally = false
 
-    public init() {}
+    public init(logWriter: VMLogFileWriter = VMLogFileWriter()) {
+        self.logWriter = logWriter
+    }
 
     deinit {
         forceStop()
@@ -61,6 +75,10 @@ public final class QEMURunner: @unchecked Sendable {
             throw QEMURunnerError.alreadyRunning
         }
         isStoppingIntentionally = false
+        activeVMID = config.id
+        activeWebDAVPort = nil
+        activeSpicePort = config.displayMode == .spice ? 5930 : nil
+        lastCPUSample = nil
         lock.unlock()
 
         guard let qemuPath = env.qemuSystemPath,
@@ -121,23 +139,49 @@ public final class QEMURunner: @unchecked Sendable {
             let folderURL = URL(fileURLWithPath: firstFolder.hostPath)
             var isDir: ObjCBool = false
             if FileManager.default.fileExists(atPath: folderURL.path, isDirectory: &isDir), isDir.boolValue {
-                let port = UInt16(clamping: max(1, min(65_535, config.webDAVPort)))
+                let preferredPort = UInt16(clamping: max(1, min(65_535, config.webDAVPort)))
                 do {
-                    try webDAVServer.start(
-                        rootDirectory: folderURL,
-                        port: port,
-                        readOnly: firstFolder.readOnly
-                    )
-                    emitLog(
-                        level: .info,
-                        message: "Compartilhamento WebDAV ativo para '\(firstFolder.name)' em http://10.0.2.2:\(config.webDAVPort)/"
-                    )
+                    let allocatedWebDAVPort = try PortAllocator.shared.allocatePort(preferred: preferredPort)
+                    do {
+                        try webDAVServer.start(
+                            rootDirectory: folderURL,
+                            port: allocatedWebDAVPort,
+                            readOnly: firstFolder.readOnly
+                        )
+                        lock.lock()
+                        activeWebDAVPort = allocatedWebDAVPort
+                        lock.unlock()
+                        emitLog(
+                            level: .info,
+                            message: "Compartilhamento WebDAV ativo para '\(firstFolder.name)' em http://10.0.2.2:\(allocatedWebDAVPort)/"
+                        )
+                    } catch {
+                        PortAllocator.shared.releasePort(allocatedWebDAVPort)
+                        emitLog(
+                            level: .warning,
+                            message: "Não foi possível iniciar o servidor WebDAV na porta \(allocatedWebDAVPort): \(error.localizedDescription)"
+                        )
+                    }
                 } catch {
                     emitLog(
                         level: .warning,
-                        message: "Não foi possível iniciar o servidor WebDAV na porta \(config.webDAVPort): \(error.localizedDescription)"
+                        message: "Não foi possível alocar porta para o servidor WebDAV: \(error.localizedDescription)"
                     )
                 }
+            }
+        }
+
+        var spicePortToUse: UInt16 = 5930
+        if config.displayMode == .spice {
+            do {
+                let allocatedSpice = try PortAllocator.shared.allocatePort(preferred: 5930, range: 5930...5999)
+                spicePortToUse = allocatedSpice
+                lock.lock()
+                activeSpicePort = allocatedSpice
+                lock.unlock()
+                emitLog(level: .info, message: "Display SPICE alocado na porta \(allocatedSpice).")
+            } catch {
+                emitLog(level: .warning, message: "Não foi possível alocar porta SPICE livre; usando padrão 5930.")
             }
         }
 
@@ -145,7 +189,8 @@ public final class QEMURunner: @unchecked Sendable {
             config: config,
             paths: paths,
             smbServerPath: smbPath,
-            allowHVFTPM: allowHVFTPM
+            allowHVFTPM: allowHVFTPM,
+            spicePort: spicePortToUse
         )
         emitLog(level: .info, message: "Executando: \(qemuPath) \(arguments.joined(separator: " "))")
 
@@ -183,6 +228,15 @@ public final class QEMURunner: @unchecked Sendable {
             stderrPipe.fileHandleForReading.readabilityHandler = nil
             tpmManager.stop()
             webDAVServer.stop()
+            lock.lock()
+            let webDAVPort = activeWebDAVPort
+            let spicePort = activeSpicePort
+            activeWebDAVPort = nil
+            activeSpicePort = nil
+            lastCPUSample = nil
+            lock.unlock()
+            if let webDAVPort { PortAllocator.shared.releasePort(webDAVPort) }
+            if let spicePort { PortAllocator.shared.releasePort(spicePort) }
             updateStatus(.error)
             emitLog(level: .error, message: "Falha ao lançar QEMU: \(error.localizedDescription)")
             throw QEMURunnerError.startFailed(error.localizedDescription)
@@ -227,40 +281,39 @@ public final class QEMURunner: @unchecked Sendable {
     public func runtimeMetrics() -> VMRuntimeMetrics? {
         guard let pid = processID else { return nil }
 
-        let psProcess = Process()
-        psProcess.executableURL = URL(fileURLWithPath: "/bin/ps")
-        psProcess.arguments = ["-o", "%cpu=,rss=", "-p", "\(pid)"]
-
-        let pipe = Pipe()
-        psProcess.standardOutput = pipe
-        psProcess.standardError = FileHandle.nullDevice
-
-        do {
-            try psProcess.run()
-        } catch {
+        var taskInfo = proc_taskinfo()
+        let expectedSize = Int32(MemoryLayout<proc_taskinfo>.size)
+        let actualSize = proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &taskInfo, expectedSize)
+        guard actualSize == expectedSize else {
             return nil
         }
 
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        psProcess.waitUntilExit()
-        guard psProcess.terminationStatus == 0,
-              let output = String(data: data, encoding: .utf8) else {
-            return nil
+        let totalCPUNs = taskInfo.pti_total_user &+ taskInfo.pti_total_system
+        let nowNs = DispatchTime.now().uptimeNanoseconds
+
+        lock.lock()
+        let previous = lastCPUSample
+        lastCPUSample = CPUSample(pid: pid, cpuTimeNs: totalCPUNs, wallTimeNs: nowNs)
+        lock.unlock()
+
+        let cpuPercent: Double
+        if let previous,
+           previous.pid == pid,
+           nowNs > previous.wallTimeNs,
+           totalCPUNs >= previous.cpuTimeNs {
+            let cpuDelta = Double(totalCPUNs - previous.cpuTimeNs)
+            let wallDelta = Double(nowNs - previous.wallTimeNs)
+            cpuPercent = (cpuDelta / wallDelta) * 100.0
+        } else {
+            cpuPercent = 0.0
         }
 
-        let tokens = output
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .split(whereSeparator: { $0.isWhitespace })
-        guard tokens.count >= 2,
-              let cpu = Double(tokens[0].replacingOccurrences(of: ",", with: ".")),
-              let rssKB = Double(tokens[1]) else {
-            return nil
-        }
+        let memoryMB = Double(taskInfo.pti_resident_size) / 1_048_576.0
 
         return VMRuntimeMetrics(
             pid: pid,
-            cpuPercent: cpu,
-            memoryMB: rssKB / 1024.0
+            cpuPercent: cpuPercent,
+            memoryMB: memoryMB
         )
     }
 
@@ -295,6 +348,15 @@ public final class QEMURunner: @unchecked Sendable {
             client?.disconnect()
             tpmManager.stop()
             webDAVServer.stop()
+            lock.lock()
+            let webDAVPort = activeWebDAVPort
+            let spicePort = activeSpicePort
+            activeWebDAVPort = nil
+            activeSpicePort = nil
+            lastCPUSample = nil
+            lock.unlock()
+            if let webDAVPort { PortAllocator.shared.releasePort(webDAVPort) }
+            if let spicePort { PortAllocator.shared.releasePort(spicePort) }
             updateStatus(.stopped)
         }
     }
@@ -315,15 +377,22 @@ public final class QEMURunner: @unchecked Sendable {
         let wasIntentional = isStoppingIntentionally
         let client = qmpClient
         let socketURL = activeQMPSocketURL
+        let webDAVPort = activeWebDAVPort
+        let spicePort = activeSpicePort
         process = nil
         qmpClient = nil
         activeQMPSocketURL = nil
+        activeWebDAVPort = nil
+        activeSpicePort = nil
+        lastCPUSample = nil
         isStoppingIntentionally = false
         lock.unlock()
 
         client?.disconnect()
         tpmManager.stop()
         webDAVServer.stop()
+        if let webDAVPort { PortAllocator.shared.releasePort(webDAVPort) }
+        if let spicePort { PortAllocator.shared.releasePort(spicePort) }
 
         if let socketURL, FileManager.default.fileExists(atPath: socketURL.path) {
             try? FileManager.default.removeItem(at: socketURL)
@@ -357,9 +426,14 @@ public final class QEMURunner: @unchecked Sendable {
     }
 
     private func emitLog(level: VMLogEntry.Level, message: String) {
+        let entry = VMLogEntry(level: level, message: message)
         lock.lock()
         let callback = onLog
+        let vmID = activeVMID
         lock.unlock()
-        callback?(VMLogEntry(level: level, message: message))
+        if let vmID {
+            logWriter.append(entry, for: vmID)
+        }
+        callback?(entry)
     }
 }
