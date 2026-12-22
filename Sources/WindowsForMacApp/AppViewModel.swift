@@ -14,6 +14,14 @@ public final class AppViewModel: ObservableObject {
     @Published public var logs: [UUID: [VMLogEntry]] = [:]
     @Published public var snapshots: [UUID: [VMSnapshot]] = [:]
     @Published public var environment: EnvironmentStatus
+    @Published public var runtimeMetrics: [UUID: VMRuntimeMetrics] = [:]
+    @Published public var diskUsages: [UUID: VMDiskUsage] = [:]
+    @Published public var isCompactingDisk: [UUID: Bool] = [:]
+    @Published public var isDownloadingVirtIO: Bool = false
+    @Published public var virtIODownloadProgress: Double = 0
+    @Published public var virtIODownloadStatusText: String = ""
+    @Published public var isInstallingQEMU: Bool = false
+    @Published public var brewInstallLogs: String = ""
     @Published public var alertMessage: String?
     @Published public var showingCreateWizard = false
     @Published public var showingSettings = false
@@ -21,6 +29,7 @@ public final class AppViewModel: ObservableObject {
 
     public let store: VMStore
     private var runners: [UUID: QEMURunner] = [:]
+    private var metricsTimer: Timer?
     private let maxLogEntriesPerVM = 2000
 
     public init(store: VMStore = VMStore()) {
@@ -86,6 +95,7 @@ public final class AppViewModel: ObservableObject {
 
             if let currentID = selectedVMID {
                 refreshSnapshots(for: currentID)
+                refreshDiskUsage(for: currentID)
             }
         } catch {
             alertMessage = "Não foi possível carregar as máquinas virtuais: \(error.localizedDescription)"
@@ -139,7 +149,8 @@ public final class AppViewModel: ObservableObject {
                     locale: "pt-BR",
                     keyboardLayout: "0416:00000416",
                     runPostInstallScript: updatedConfig.enableAutoProvisioning,
-                    mountSharedFolder: !updatedConfig.sharedFolders.isEmpty
+                    mountSharedFolder: !updatedConfig.sharedFolders.isEmpty,
+                    webDAVPort: updatedConfig.webDAVPort
                 )
 
                 try builder.buildProvisioningImage(at: isoURL, options: options)
@@ -160,6 +171,7 @@ public final class AppViewModel: ObservableObject {
             statuses[vmID] = .stopped
             selectedVMID = vmID
             refreshSnapshots(for: vmID)
+            refreshDiskUsage(for: vmID)
         } catch {
             alertMessage = "Erro ao criar a VM '\(config.name)': \(error.localizedDescription)"
         }
@@ -188,6 +200,10 @@ public final class AppViewModel: ObservableObject {
             statuses.removeValue(forKey: id)
             logs.removeValue(forKey: id)
             snapshots.removeValue(forKey: id)
+            runtimeMetrics.removeValue(forKey: id)
+            diskUsages.removeValue(forKey: id)
+            isCompactingDisk.removeValue(forKey: id)
+            updateMetricsTimerState()
 
             if selectedVMID == id {
                 selectedVMID = vms.first?.id
@@ -250,10 +266,16 @@ public final class AppViewModel: ObservableObject {
             let runner = runners[vmID] ?? QEMURunner()
             runner.onStatusChange = { [weak self] newStatus in
                 Task { @MainActor [weak self] in
-                    self?.statuses[vmID] = newStatus
-                    if newStatus == .stopped {
-                        self?.refreshSnapshots(for: vmID)
+                    guard let self else { return }
+                    self.statuses[vmID] = newStatus
+                    if newStatus == .stopped || newStatus == .error {
+                        self.runtimeMetrics.removeValue(forKey: vmID)
                     }
+                    if newStatus == .stopped {
+                        self.refreshSnapshots(for: vmID)
+                        self.refreshDiskUsage(for: vmID)
+                    }
+                    self.updateMetricsTimerState()
                 }
             }
             runner.onLog = { [weak self] entry in
@@ -264,6 +286,7 @@ public final class AppViewModel: ObservableObject {
 
             runners[vmID] = runner
             try runner.start(config: config, paths: paths, env: environment)
+            updateMetricsTimerState()
         } catch {
             statuses[vmID] = .error
             appendLog(VMLogEntry(level: .error, message: error.localizedDescription), for: vmID)
@@ -310,6 +333,281 @@ public final class AppViewModel: ObservableObject {
         for (id, runner) in runners {
             if isActive(id) {
                 runner.forceStop()
+            }
+        }
+        metricsTimer?.invalidate()
+        metricsTimer = nil
+        runtimeMetrics.removeAll()
+    }
+
+    // MARK: - v1.1 Controls (QMP Shortcuts, Disk, Boot, WebDAV, VirtIO, Homebrew)
+
+    public func sendKeyShortcut(_ keys: [String], label: String, to id: UUID) {
+        guard let runner = runners[id] else {
+            alertMessage = "A VM precisa estar em execução para enviar atalhos de teclado."
+            return
+        }
+        do {
+            try runner.sendKeyCombination(keys)
+            appendLog(VMLogEntry(level: .info, message: "Atalho de teclado enviado: \(label)"), for: id)
+        } catch {
+            alertMessage = "Não foi possível enviar o atalho \(label): \(error.localizedDescription)"
+        }
+    }
+
+    public func refreshDiskUsage(for id: UUID) {
+        let diskURL = store.diskImageURL(for: id)
+        guard FileManager.default.fileExists(atPath: diskURL.path),
+              let qemuImgPath = environment.qemuImgPath else {
+            diskUsages[id] = nil
+            return
+        }
+
+        Task.detached(priority: .utility) { [weak self] in
+            let diskManager = DiskManager(qemuImgPath: qemuImgPath)
+            let usage = try? diskManager.diskUsage(at: diskURL)
+            await MainActor.run { [weak self] in
+                self?.diskUsages[id] = usage
+            }
+        }
+    }
+
+    public func compactDisk(for id: UUID) {
+        guard !isActive(id) else {
+            alertMessage = "Desligue a VM antes de compactar o disco virtual."
+            return
+        }
+        guard !(isCompactingDisk[id] ?? false) else { return }
+
+        let diskURL = store.diskImageURL(for: id)
+        guard FileManager.default.fileExists(atPath: diskURL.path) else {
+            alertMessage = "O disco virtual desta VM ainda não foi criado."
+            return
+        }
+        guard let qemuImgPath = environment.qemuImgPath else {
+            alertMessage = "Executável qemu-img não encontrado."
+            return
+        }
+
+        isCompactingDisk[id] = true
+        appendLog(VMLogEntry(level: .info, message: "Iniciando compactação do disco virtual QCOW2..."), for: id)
+
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let diskManager = DiskManager(qemuImgPath: qemuImgPath)
+            do {
+                try diskManager.compactDisk(at: diskURL)
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.isCompactingDisk[id] = false
+                    self.appendLog(VMLogEntry(level: .info, message: "Disco virtual compactado com sucesso."), for: id)
+                    self.refreshDiskUsage(for: id)
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.isCompactingDisk[id] = false
+                    self.appendLog(VMLogEntry(level: .error, message: "Falha ao compactar disco: \(error.localizedDescription)"), for: id)
+                    self.alertMessage = "Erro ao compactar o disco virtual: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    public func ejectWindowsISO(for id: UUID) {
+        guard var config = vms.first(where: { $0.id == id }) else { return }
+        config.windowsISOPath = nil
+        config.bootFromISOFirst = false
+        updateVM(config)
+        appendLog(VMLogEntry(level: .info, message: "ISO ejetada e boot ajustado para o disco virtual."), for: id)
+    }
+
+    public func setBootFromISOFirst(_ value: Bool, for id: UUID) {
+        guard var config = vms.first(where: { $0.id == id }) else { return }
+        config.bootFromISOFirst = value
+        updateVM(config)
+    }
+
+    public func setWebDAVEnabled(_ value: Bool, for id: UUID) {
+        guard var config = vms.first(where: { $0.id == id }) else { return }
+        config.enableWebDAVSharing = value
+        updateVM(config)
+    }
+
+    public func downloadVirtIOISO(
+        attachTo vmID: UUID? = nil,
+        completion: (@MainActor (String) -> Void)? = nil
+    ) {
+        guard !isDownloadingVirtIO else { return }
+
+        isDownloadingVirtIO = true
+        virtIODownloadProgress = 0
+        virtIODownloadStatusText = "Conectando ao servidor VirtIO..."
+
+        Task { [weak self] in
+            guard let self else { return }
+            let downloader = VirtIODownloader()
+            do {
+                let savedURL = try await downloader.download { [weak self] fraction, written, expected in
+                    let writtenMB = Double(written) / 1_048_576.0
+                    let statusText: String
+                    if expected > 0 {
+                        let expectedMB = Double(expected) / 1_048_576.0
+                        let pct = Int((fraction * 100.0).rounded())
+                        statusText = String(format: "Baixando VirtIO ISO: %.1f / %.1f MB (%d%%)", writtenMB, expectedMB, pct)
+                    } else {
+                        statusText = String(format: "Baixando VirtIO ISO: %.1f MB...", writtenMB)
+                    }
+                    Task { @MainActor [weak self] in
+                        self?.virtIODownloadProgress = fraction
+                        self?.virtIODownloadStatusText = statusText
+                    }
+                }
+
+                self.isDownloadingVirtIO = false
+                self.virtIODownloadProgress = 1.0
+                self.virtIODownloadStatusText = "VirtIO ISO baixada com sucesso."
+
+                if let vmID, var config = self.vms.first(where: { $0.id == vmID }) {
+                    config.virtioISOPath = savedURL.path
+                    self.updateVM(config)
+                    self.appendLog(
+                        VMLogEntry(level: .info, message: "VirtIO ISO baixada e anexada em \(savedURL.path)."),
+                        for: vmID
+                    )
+                }
+
+                completion?(savedURL.path)
+            } catch {
+                self.isDownloadingVirtIO = false
+                self.virtIODownloadStatusText = "Falha ao baixar VirtIO ISO."
+                self.alertMessage = "Não foi possível baixar a VirtIO ISO: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    public func installQEMUViaBrew() {
+        guard !isInstallingQEMU else { return }
+
+        let candidatePaths = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
+        guard let brewPath = candidatePaths.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            brewInstallLogs = "Homebrew não encontrado em /opt/homebrew/bin/brew nem /usr/local/bin/brew.\nInstale o Homebrew primeiro em https://brew.sh\n"
+            alertMessage = "Homebrew não encontrado no sistema. Instale-o primeiro em https://brew.sh."
+            return
+        }
+
+        isInstallingQEMU = true
+        brewInstallLogs = "$ \(brewPath) install qemu\n"
+
+        let appendChunk: @Sendable (Data) -> Void = { [weak self] data in
+            guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return }
+            Task { @MainActor [weak self] in
+                self?.brewInstallLogs.append(text)
+            }
+        }
+
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: brewPath)
+            process.arguments = ["install", "qemu"]
+
+            var env = ProcessInfo.processInfo.environment
+            let existingPath = env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
+            env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(existingPath)"
+            process.environment = env
+
+            let stdoutPipe = Pipe()
+            let stderrPipe = Pipe()
+            process.standardOutput = stdoutPipe
+            process.standardError = stderrPipe
+
+            stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
+                appendChunk(handle.availableData)
+            }
+            stderrPipe.fileHandleForReading.readabilityHandler = { handle in
+                appendChunk(handle.availableData)
+            }
+
+            do {
+                try process.run()
+                process.waitUntilExit()
+
+                stdoutPipe.fileHandleForReading.readabilityHandler = nil
+                stderrPipe.fileHandleForReading.readabilityHandler = nil
+
+                let remainingOut = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+                let remainingErr = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+                appendChunk(remainingOut)
+                appendChunk(remainingErr)
+
+                let exitCode = process.terminationStatus
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    if exitCode == 0 {
+                        self.brewInstallLogs.append("\nQEMU instalado com sucesso!\n")
+                    } else {
+                        self.brewInstallLogs.append("\nInstalação encerrada com código \(exitCode).\n")
+                    }
+                    self.isInstallingQEMU = false
+                    self.refreshEnvironment()
+                }
+            } catch {
+                stdoutPipe.fileHandleForReading.readabilityHandler = nil
+                stderrPipe.fileHandleForReading.readabilityHandler = nil
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.brewInstallLogs.append("\nErro ao executar Homebrew: \(error.localizedDescription)\n")
+                    self.isInstallingQEMU = false
+                    self.refreshEnvironment()
+                }
+            }
+        }
+    }
+
+    private func updateMetricsTimerState() {
+        let hasRunningVM = statuses.values.contains { $0 == .running || $0 == .paused }
+        if hasRunningVM {
+            if metricsTimer == nil {
+                pollRuntimeMetrics()
+                metricsTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        self?.pollRuntimeMetrics()
+                    }
+                }
+            }
+        } else {
+            metricsTimer?.invalidate()
+            metricsTimer = nil
+            runtimeMetrics.removeAll()
+        }
+    }
+
+    private func pollRuntimeMetrics() {
+        let activeTargets: [(UUID, QEMURunner)] = runners.compactMap { id, runner in
+            let current = statuses[id] ?? .stopped
+            guard current == .running || current == .paused else { return nil }
+            return (id, runner)
+        }
+
+        guard !activeTargets.isEmpty else {
+            updateMetricsTimerState()
+            return
+        }
+
+        Task.detached(priority: .utility) { [weak self] in
+            var collected: [UUID: VMRuntimeMetrics] = [:]
+            for (id, runner) in activeTargets {
+                if let metrics = runner.runtimeMetrics() {
+                    collected[id] = metrics
+                }
+            }
+            let snapshot = collected
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                for (id, metrics) in snapshot {
+                    if self.statuses[id] == .running || self.statuses[id] == .paused {
+                        self.runtimeMetrics[id] = metrics
+                    }
+                }
             }
         }
     }

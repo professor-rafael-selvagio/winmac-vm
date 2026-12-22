@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WinMac VM — Windows 11 ARM64 nativo no Mac Apple Silicon</title>
+  <title>WinMac VM — Windows 11 e Linux ARM64 nativos no Mac Apple Silicon</title>
   <link rel="icon" type="image/png" href="assets/favicon.png" />
-  <meta name="description" content="WinMac VM: aplicativo nativo em SwiftUI para virtualizar Windows 11 ARM64 no Mac Apple Silicon com QEMU + HVF, disco NVMe, VirtIO-GPU e snapshots QCOW2. Desenvolvido por Professor Rafael Selvagio." />
+  <meta name="description" content="WinMac VM v1.1: aplicativo nativo em SwiftUI para virtualizar Windows 11 ARM64 e Linux ARM64 no Mac Apple Silicon com QEMU + HVF, servidor WebDAV embutido, download automático VirtIO, atalhos QMP, monitoramento CPU/RAM e compactação QCOW2. Desenvolvido por Professor Rafael Selvagio." />
   <style>
     :root {
       --bg-base: #060911;
@@ -609,21 +609,21 @@
 
         <div class="author-badge">
           <span class="dot" aria-hidden="true"></span>
-          <span>Por <strong>Professor Rafael Selvagio</strong></span>
+          <span>v1.1 &bull; Por <strong>Professor Rafael Selvagio</strong></span>
         </div>
 
         <h1>
-          <span class="gradient-text">WinMac VM</span> — Virtualize Windows 11 ARM64 nativamente no Mac Apple Silicon
+          <span class="gradient-text">WinMac VM</span> — Virtualize Windows 11 e Linux ARM64 nativamente no Mac Apple Silicon
         </h1>
 
         <p>
-          Um aplicativo macOS nativo em Swift e SwiftUI alimentado por QEMU + Apple Hypervisor Framework (HVF),
-          com disco NVMe, gráficos VirtIO-GPU redimensionáveis, provisionamento automático e snapshots QCOW2.
+          Um aplicativo macOS nativo em Swift e SwiftUI (<code>WinMac VM.app</code>) alimentado por QEMU + Apple Hypervisor Framework (HVF),
+          com presets para Windows 11 ARM64 e Linux ARM64, servidor WebDAV embutido, download automático VirtIO, atalhos QMP, monitoramento CPU/RAM e compactação QCOW2.
         </p>
 
         <div class="hero-actions">
-          <a href="https://github.com/professor-rafael-selvagio/winmac-vm/releases/download/v1.0.0/WinMacVM-1.0.0-arm64.dmg" class="btn btn-primary">
-            ⬇ Baixar Instalador (.dmg) v1.0.0
+          <a href="https://github.com/professor-rafael-selvagio/winmac-vm/releases/download/v1.1.0/WinMacVM-1.1.0-arm64.dmg" class="btn btn-primary">
+            ⬇ Baixar Instalador (.dmg) v1.1.0
           </a>
           <a href="#guia-rapido" class="btn btn-secondary">Guia Rápido</a>
           <a href="https://github.com/professor-rafael-selvagio/winmac-vm" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">
@@ -635,42 +635,43 @@
           <div style="font-size: 0.85rem; font-weight: 600; color: #38bdf8; margin-bottom: 8px;">
             Instalação recomendada via Homebrew (sem aviso do Gatekeeper + instala QEMU automaticamente)
           </div>
-          <div class="code-block" style="margin: 0 0 14px 0;">
-            <code>brew install --cask --force professor-rafael-selvagio/winmac-vm/winmac-vm</code>
-            <button type="button" class="copy-btn" data-copy="brew install --cask --force professor-rafael-selvagio/winmac-vm/winmac-vm">Copiar</button>
-          </div>
+          <div class="code-box" style="margin: 0 0 14px 0;"><code>brew install --cask --force professor-rafael-selvagio/winmac-vm/winmac-vm</code><button type="button" class="copy-btn" data-copy="brew install --cask --force professor-rafael-selvagio/winmac-vm/winmac-vm">Copiar</button></div>
           <div style="font-size: 0.84rem; color: #cbd5e1; line-height: 1.55;">
             <strong style="color: #f8fafc;">Baixou o .dmg pelo navegador?</strong> Como o app é open-source (sem assinatura paga Apple Developer), na 1ª abertura o macOS pode exibir um alerta do Gatekeeper. Para liberar uma única vez, vá em <strong>Ajustes do Sistema → Privacidade e Segurança → Abrir Mesmo Assim</strong> ou execute no Terminal:
-            <code style="background: rgba(11, 17, 32, 0.9); padding: 2px 6px; border-radius: 5px; color: #38bdf8; font-size: 0.82rem;">xattr -cr /Applications/WindowsForMac.app</code>
+            <code style="background: rgba(11, 17, 32, 0.9); padding: 2px 6px; border-radius: 5px; color: #38bdf8; font-size: 0.82rem;">xattr -cr "/Applications/WinMac VM.app"</code>
           </div>
         </div>
 
-        <div class="window-mock" aria-label="Prévia conceitual da interface do WinMac VM">
+        <div class="window-mock" style="margin-top: 32px;" aria-label="Prévia conceitual da interface do WinMac VM">
           <div class="window-titlebar">
             <div class="traffic-lights" aria-hidden="true">
               <span class="tl-red"></span>
               <span class="tl-yellow"></span>
               <span class="tl-green"></span>
             </div>
-            <div class="window-title">WindowsForMac.app — Apple Silicon HVF</div>
+            <div class="window-title">WinMac VM.app — Apple Silicon HVF</div>
             <div style="width: 44px;"></div>
           </div>
           <div class="window-body">
             <div class="window-sidebar">
               <div class="sidebar-label">Máquinas Virtuais</div>
-              <div class="vm-item">
+              <div class="vm-item" style="margin-bottom: 8px;">
                 <span>Windows 11 ARM64</span>
                 <span class="status-pill">Ativa</span>
+              </div>
+              <div class="vm-item" style="background: rgba(30, 41, 59, 0.55); border-color: var(--border-subtle); font-weight: 500;">
+                <span>Ubuntu ARM64</span>
+                <span style="font-size: 0.7rem; color: var(--text-muted);">Pronta</span>
               </div>
             </div>
             <div class="window-content">
               <div style="font-size: 0.96rem; font-weight: 600;">Aceleração nativa ativa via Hypervisor.framework</div>
               <div class="spec-pills">
                 <span class="spec-pill">-accel hvf</span>
-                <span class="spec-pill">UEFI EDK2</span>
-                <span class="spec-pill">NVMe QCOW2</span>
-                <span class="spec-pill">VirtIO-GPU zoom-to-fit=on</span>
-                <span class="spec-pill">VirtIO + USB Net</span>
+                <span class="spec-pill">WebDAV Swift</span>
+                <span class="spec-pill">VirtIO Auto + pnputil</span>
+                <span class="spec-pill">QMP Shift+F10 / Win+R</span>
+                <span class="spec-pill">CPU/RAM Live + Compact QCOW2</span>
               </div>
             </div>
           </div>
@@ -692,48 +693,48 @@
             <div class="card-icon" aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
             </div>
-            <h3>Aceleração Nativa HVF</h3>
-            <p>Executa o Windows 11 ARM64 diretamente na CPU Apple Silicon com <code>-accel hvf</code> e firmware UEFI EDK2, evitando o overhead de emulação por software.</p>
+            <h3>Presets Windows 11 &amp; Linux ARM64</h3>
+            <p>Perfis prontos para <strong>Windows 11 ARM64</strong> e <strong>Linux ARM64</strong> (Ubuntu, Debian e Fedora) com aceleração nativa <code>-accel hvf</code> e firmware UEFI EDK2.</p>
           </article>
 
           <article class="glass-card">
             <div class="card-icon" aria-hidden="true">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             </div>
-            <h3>Disco NVMe + Rede VirtIO</h3>
-            <p>Armazenamento virtual em controlador NVMe reconhecido nativamente pelo instalador do Windows, combinado com placas de rede VirtIO e USB para conectividade imediata.</p>
+            <h3>Drivers VirtIO Automáticos + <code>pnputil</code></h3>
+            <p>Download automático da ISO de drivers VirtIO e instalação automatizada via <code>pnputil</code> no Windows 11 para ativar VirtIO-GPU redimensionável e rede VirtIO.</p>
           </article>
 
           <article class="glass-card">
             <div class="card-icon" aria-hidden="true">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
             </div>
-            <h3>Janela Redimensionável &amp; VirtIO-GPU</h3>
-            <p>Display Cocoa configurado com <code>zoom-to-fit=on</code> e placa gráfica VirtIO-GPU para redimensionamento fluido e ótima nitidez em telas Retina.</p>
+            <h3>Servidor WebDAV Embutido em Swift</h3>
+            <p>Compartilhe pastas entre o macOS e suas VMs usando o servidor WebDAV nativo embutido em Swift — sem precisar instalar ou configurar Samba!</p>
           </article>
 
           <article class="glass-card">
             <div class="card-icon" aria-hidden="true">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></svg>
             </div>
-            <h3>Provisionamento Automático</h3>
-            <p>Geração automatizada de <code>autounattend.xml</code> e disco auxiliar de provisionamento via <code>hdiutil</code> para agilizar o setup inicial do Windows 11 ARM64.</p>
+            <h3>Atalhos Rápidos de Teclado QMP</h3>
+            <p>Envie atalhos essenciais como <code>Shift+F10</code>, <code>Ctrl+Alt+Del</code> e <code>Win+R</code> diretamente para a VM via protocolo QMP com um único clique.</p>
           </article>
 
           <article class="glass-card">
             <div class="card-icon" aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
             </div>
-            <h3>Snapshots QCOW2</h3>
-            <p>Crie, restaure e gerencie pontos de restauração diretamente pela interface antes de testar atualizações ou instalar novos softwares no Windows.</p>
+            <h3>Monitoramento CPU/RAM + Compactação QCOW2</h3>
+            <p>Acompanhe CPU e RAM da VM em tempo real, gerencie snapshots QCOW2 e compacte discos virtuais para recuperar espaço livre no SSD do Mac.</p>
           </article>
 
           <article class="glass-card">
             <div class="card-icon" aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18"/></svg>
             </div>
-            <h3>Interface Nativa SwiftUI</h3>
-            <p>App leve desenvolvido em Swift 6 e SwiftUI com assistente de criação, controle de energia via QMP, pastas compartilhadas e monitoramento de logs em tempo real.</p>
+            <h3>Bundle Unificado &amp; CI/CD GitHub Actions</h3>
+            <p>Distribuído como <code>WinMac VM.app</code> com build, testes automatizados e publicação de releases DMG + SHA-256 no GitHub Actions (<code>macos-15</code>).</p>
           </article>
         </div>
       </div>
@@ -761,10 +762,10 @@
           <article class="glass-card step-card">
             <div class="step-header">
               <span class="step-number">2</span>
-              <h3>Compilar e assinar o <code>.app</code></h3>
+              <h3>Compilar e assinar o <code>WinMac VM.app</code></h3>
             </div>
             <p>Execute o script de build na raiz do repositório para compilar em release e aplicar o entitlement de hypervisor.</p>
-            <div class="code-box"><code>./Scripts/build-app.sh &amp;&amp; open dist/WindowsForMac.app</code><button class="copy-btn" data-copy="./Scripts/build-app.sh && open dist/WindowsForMac.app" type="button">Copiar</button></div>
+            <div class="code-box"><code>./Scripts/build-app.sh &amp;&amp; open "dist/WinMac VM.app"</code><button class="copy-btn" data-copy="./Scripts/build-app.sh && open &quot;dist/WinMac VM.app&quot;" type="button">Copiar</button></div>
           </article>
 
           <article class="glass-card step-card">
@@ -772,15 +773,15 @@
               <span class="step-number">3</span>
               <h3>Criar a VM no Assistente</h3>
             </div>
-            <p>No WinMac VM, clique em <strong>Nova VM</strong>, selecione a ISO oficial do Windows 11 ARM64, anexe a ISO <code>virtio-win.iso</code>, ajuste CPU/RAM e inicie a instalação no disco NVMe.</p>
+            <p>No WinMac VM, clique em <strong>Nova VM</strong>, escolha o preset (<strong>Windows 11 ARM64</strong> ou <strong>Linux ARM64</strong> — Ubuntu, Debian, Fedora), baixe a ISO <code>virtio-win.iso</code> automaticamente e configure pastas via WebDAV embutido.</p>
           </article>
 
           <article class="glass-card step-card">
             <div class="step-header">
               <span class="step-number">4</span>
-              <h3>Instalar drivers VirtIO ARM64</h3>
+              <h3>Instalação automática VirtIO + <code>pnputil</code></h3>
             </div>
-            <p>Dentro do Windows 11, abra o Prompt como Administrador e instale os drivers VirtIO ARM64 (ajuste a letra da unidade se necessário):</p>
+            <p>Os drivers VirtIO são instalados automaticamente no provisionamento. Para instalação manual no Windows 11 (ou use o atalho QMP <code>Shift+F10</code>):</p>
             <div class="code-box"><code>pnputil /add-driver E:\*.inf /subdirs /install</code><button class="copy-btn" data-copy="pnputil /add-driver E:\*.inf /subdirs /install" type="button">Copiar</button></div>
           </article>
         </div>
@@ -846,8 +847,8 @@
             <span><code>brew install qemu</code> para aceleração HVF e UEFI EDK2</span>
           </div>
           <div class="req-item">
-            <strong>ISO Windows 11 ARM64</strong>
-            <span>Imagem oficial ARM64 + ISO <code>virtio-win.iso</code> recomendada</span>
+            <strong>ISO Windows 11 ou Linux ARM64</strong>
+            <span>Windows 11 ARM64 (com VirtIO automático) ou Ubuntu, Debian e Fedora ARM64</span>
           </div>
         </div>
       </div>

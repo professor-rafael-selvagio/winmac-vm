@@ -29,6 +29,7 @@ public final class QEMURunner: @unchecked Sendable {
     private let lock = NSLock()
     private var process: Process?
     private var tpmManager = TPMManager()
+    private let webDAVServer = WebDAVServer()
     private var qmpClient: QMPClient?
     private var activeQMPSocketURL: URL?
     private var status: VMStatus = .stopped
@@ -44,6 +45,13 @@ public final class QEMURunner: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return status
+    }
+
+    public var processID: Int32? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let proc = process, proc.isRunning else { return nil }
+        return proc.processIdentifier
     }
 
     public func start(config: VMConfig, paths: QEMURunPaths, env: EnvironmentStatus) throws {
@@ -108,6 +116,31 @@ public final class QEMURunner: @unchecked Sendable {
             )
         }
 
+        if config.enableWebDAVSharing,
+           let firstFolder = config.sharedFolders.first(where: { !$0.hostPath.isEmpty }) {
+            let folderURL = URL(fileURLWithPath: firstFolder.hostPath)
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: folderURL.path, isDirectory: &isDir), isDir.boolValue {
+                let port = UInt16(clamping: max(1, min(65_535, config.webDAVPort)))
+                do {
+                    try webDAVServer.start(
+                        rootDirectory: folderURL,
+                        port: port,
+                        readOnly: firstFolder.readOnly
+                    )
+                    emitLog(
+                        level: .info,
+                        message: "Compartilhamento WebDAV ativo para '\(firstFolder.name)' em http://10.0.2.2:\(config.webDAVPort)/"
+                    )
+                } catch {
+                    emitLog(
+                        level: .warning,
+                        message: "Não foi possível iniciar o servidor WebDAV na porta \(config.webDAVPort): \(error.localizedDescription)"
+                    )
+                }
+            }
+        }
+
         let arguments = QEMUArgumentBuilder.buildArguments(
             config: config,
             paths: paths,
@@ -149,6 +182,7 @@ public final class QEMURunner: @unchecked Sendable {
             stdoutPipe.fileHandleForReading.readabilityHandler = nil
             stderrPipe.fileHandleForReading.readabilityHandler = nil
             tpmManager.stop()
+            webDAVServer.stop()
             updateStatus(.error)
             emitLog(level: .error, message: "Falha ao lançar QEMU: \(error.localizedDescription)")
             throw QEMURunnerError.startFailed(error.localizedDescription)
@@ -178,6 +212,52 @@ public final class QEMURunner: @unchecked Sendable {
         emitLog(level: .info, message: "VM retomada via QMP.")
     }
 
+    public func sendKeyCombination(_ keys: [String]) throws {
+        let client = try activeQMPClient()
+        try client.sendKeyCombination(keys)
+        emitLog(level: .info, message: "Teclas enviadas via QMP: \(keys.joined(separator: "+"))")
+    }
+
+    public func runtimeMetrics() -> VMRuntimeMetrics? {
+        guard let pid = processID else { return nil }
+
+        let psProcess = Process()
+        psProcess.executableURL = URL(fileURLWithPath: "/bin/ps")
+        psProcess.arguments = ["-o", "%cpu=,rss=", "-p", "\(pid)"]
+
+        let pipe = Pipe()
+        psProcess.standardOutput = pipe
+        psProcess.standardError = FileHandle.nullDevice
+
+        do {
+            try psProcess.run()
+        } catch {
+            return nil
+        }
+
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        psProcess.waitUntilExit()
+        guard psProcess.terminationStatus == 0,
+              let output = String(data: data, encoding: .utf8) else {
+            return nil
+        }
+
+        let tokens = output
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(whereSeparator: { $0.isWhitespace })
+        guard tokens.count >= 2,
+              let cpu = Double(tokens[0].replacingOccurrences(of: ",", with: ".")),
+              let rssKB = Double(tokens[1]) else {
+            return nil
+        }
+
+        return VMRuntimeMetrics(
+            pid: pid,
+            cpuPercent: cpu,
+            memoryMB: rssKB / 1024.0
+        )
+    }
+
     public func gracefulShutdown() throws {
         let client = try activeQMPClient()
         lock.lock()
@@ -204,9 +284,11 @@ public final class QEMURunner: @unchecked Sendable {
             if proc.isRunning {
                 proc.terminate()
             }
+            webDAVServer.stop()
         } else {
             client?.disconnect()
             tpmManager.stop()
+            webDAVServer.stop()
             updateStatus(.stopped)
         }
     }
@@ -235,6 +317,7 @@ public final class QEMURunner: @unchecked Sendable {
 
         client?.disconnect()
         tpmManager.stop()
+        webDAVServer.stop()
 
         if let socketURL, FileManager.default.fileExists(atPath: socketURL.path) {
             try? FileManager.default.removeItem(at: socketURL)

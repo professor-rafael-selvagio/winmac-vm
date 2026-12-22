@@ -73,6 +73,48 @@ public struct DiskManager: Sendable {
         return Self.parseSnapshotList(output)
     }
 
+    public static func parseDiskInfoJSON(_ output: String) throws -> VMDiskUsage {
+        guard let data = output.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw DiskManagerError.ioError("Saída JSON inválida de qemu-img info.")
+        }
+
+        guard let actualNumber = json["actual-size"] as? NSNumber,
+              let virtualNumber = json["virtual-size"] as? NSNumber else {
+            throw DiskManagerError.ioError("Campos 'actual-size' ou 'virtual-size' ausentes no JSON de qemu-img info.")
+        }
+
+        return VMDiskUsage(
+            actualBytes: actualNumber.int64Value,
+            virtualBytes: virtualNumber.int64Value
+        )
+    }
+
+    public func diskUsage(at url: URL) throws -> VMDiskUsage {
+        let output = try runQemuImg(arguments: ["info", "--output=json", url.path])
+        return try Self.parseDiskInfoJSON(output)
+    }
+
+    public func compactDisk(at url: URL) throws {
+        let fm = FileManager.default
+        let tmpURL = url
+            .deletingLastPathComponent()
+            .appendingPathComponent(".\(url.lastPathComponent).compact-\(UUID().uuidString).tmp")
+
+        do {
+            _ = try runQemuImg(arguments: ["convert", "-O", "qcow2", url.path, tmpURL.path])
+            _ = try fm.replaceItemAt(url, withItemAt: tmpURL)
+        } catch {
+            if fm.fileExists(atPath: tmpURL.path) {
+                try? fm.removeItem(at: tmpURL)
+            }
+            if error is DiskManagerError {
+                throw error
+            }
+            throw DiskManagerError.ioError(error.localizedDescription)
+        }
+    }
+
     public func prepareEFIVars(at url: URL, templatePath: String? = nil) throws {
         let fm = FileManager.default
         if fm.fileExists(atPath: url.path) {

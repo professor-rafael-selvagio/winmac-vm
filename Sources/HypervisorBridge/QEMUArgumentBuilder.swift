@@ -66,17 +66,21 @@ public struct QEMUArgumentBuilder: Sendable {
             "-device", "usb-tablet",
         ])
 
+        let hasBootISO = !(config.windowsISOPath ?? "").isEmpty
+        let hdBootIndex = (config.bootFromISOFirst && hasBootISO) ? 2 : 1
+        let cdBootIndex = (config.bootFromISOFirst && hasBootISO) ? 1 : 2
+
         // Primary Disk (NVMe — native inbox driver in Windows 11 ARM64)
         args.append(contentsOf: [
             "-drive", "if=none,id=hd0,file=\(paths.diskURL.path),format=qcow2,cache=writethrough",
-            "-device", "nvme,drive=hd0,serial=wfm0,bootindex=1",
+            "-device", "nvme,drive=hd0,serial=wfm0,bootindex=\(hdBootIndex)",
         ])
 
-        // Optional Windows ISO (USB storage — native inbox driver in Windows 11 ARM64 Setup)
+        // Optional Windows/Guest ISO (USB storage — native inbox driver in Windows 11 ARM64 Setup)
         if let windowsISO = config.windowsISOPath, !windowsISO.isEmpty {
             args.append(contentsOf: [
                 "-drive", "if=none,id=cd0,media=cdrom,readonly=on,file=\(windowsISO)",
-                "-device", "usb-storage,drive=cd0,bootindex=2",
+                "-device", "usb-storage,drive=cd0,bootindex=\(cdBootIndex)",
             ])
         }
 
@@ -120,9 +124,13 @@ public struct QEMUArgumentBuilder: Sendable {
         }
         args.append(contentsOf: [
             "-device", "virtio-net-pci,netdev=net0",
-            "-netdev", "user,id=net1",
-            "-device", "usb-net,netdev=net1",
         ])
+        if config.guestOS.isWindows {
+            args.append(contentsOf: [
+                "-netdev", "user,id=net1",
+                "-device", "usb-net,netdev=net1",
+            ])
+        }
 
         // Shared Folders (VirtFS 9p)
         for (index, folder) in validSharedFolders.enumerated() {

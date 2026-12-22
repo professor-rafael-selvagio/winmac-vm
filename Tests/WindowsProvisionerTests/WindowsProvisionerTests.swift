@@ -141,4 +141,72 @@ struct WindowsProvisionerTests {
         let fileSize = (attributes[.size] as? NSNumber)?.intValue ?? 0
         #expect(fileSize > 0)
     }
+
+    @Test("WindowsPreset recommends lighter RAM and 32 GB disk for Linux ARM64 guests")
+    func linuxPresetRecommendations() {
+        let env8 = makeEnvironment(cpuCores: 8, memoryGB: 8)
+        let env16 = makeEnvironment(cpuCores: 10, memoryGB: 16)
+        let env32 = makeEnvironment(cpuCores: 14, memoryGB: 32)
+
+        for guest in [VMGuestOS.ubuntu, .debian, .fedora] {
+            let rec8 = WindowsPreset.recommend(for: env8, guestOS: guest)
+            #expect(rec8.memoryGB == 2)
+            #expect(rec8.diskSizeGB == 32)
+            #expect(rec8.warnings.isEmpty)
+
+            let rec16 = WindowsPreset.recommend(for: env16, guestOS: guest)
+            #expect(rec16.memoryGB == 4)
+            #expect(rec16.diskSizeGB == 32)
+            #expect(rec16.warnings.isEmpty)
+
+            let rec32 = WindowsPreset.recommend(for: env32, guestOS: guest)
+            #expect(rec32.memoryGB == 8)
+            #expect(rec32.diskSizeGB == 32)
+            #expect(rec32.warnings.isEmpty)
+        }
+    }
+
+    @Test("WindowsPreset.makeConfig builds Linux ARM64 configs with auto-provisioning disabled")
+    func linuxPresetMakeConfig() {
+        let env = makeEnvironment(cpuCores: 8, memoryGB: 16)
+
+        for guest in [VMGuestOS.ubuntu, .debian, .fedora] {
+            let config = WindowsPreset.makeConfig(
+                guestOS: guest,
+                env: env,
+                windowsISOPath: "/tmp/\(guest.rawValue).iso",
+                sharedFolderPath: "/Users/test/Shared"
+            )
+
+            #expect(config.guestOS == guest)
+            #expect(config.name == guest.displayName)
+            #expect(config.memoryGB == 4)
+            #expect(config.diskSizeGB == 32)
+            #expect(config.enableAutoProvisioning == false)
+            #expect(config.bootFromISOFirst == true)
+            #expect(config.enableWebDAVSharing == true)
+            #expect(config.virtioISOPath == nil)
+        }
+    }
+
+    @Test("setup-windows.ps1 installs VirtIO ARM64 drivers and mounts WebDAV before SMB fallback")
+    func postInstallScriptIncludesVirtIODriversAndWebDAV() {
+        let script = UnattendGenerator.generatePostInstallScript(mountSharedFolder: true, webDAVPort: 9843)
+        #expect(script.contains("pnputil"))
+        #expect(script.contains(#"NetKVM\w11\ARM64"#))
+        #expect(script.contains(#"viogpudo\w11\ARM64"#))
+        #expect(script.contains("http://10.0.2.2:9843"))
+        #expect(script.contains(#"\\10.0.2.4\qemu"#))
+
+        let customPortScript = UnattendGenerator.generatePostInstallScript(mountSharedFolder: true, webDAVPort: 9999)
+        #expect(customPortScript.contains("http://10.0.2.2:9999"))
+    }
+
+    @Test("VirtIODownloader.defaultDestinationURL resolves inside Application Support downloads")
+    func virtioDownloaderDefaultDestinationURL() {
+        let url = VirtIODownloader.defaultDestinationURL()
+        #expect(url.path.hasSuffix("Library/Application Support/WindowsForMac/downloads/virtio-win.iso"))
+        #expect(url.lastPathComponent == "virtio-win.iso")
+        #expect(VirtIODownloader.stableISOURL.absoluteString.contains("virtio-win.iso"))
+    }
 }

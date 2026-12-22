@@ -54,6 +54,40 @@ public struct VMSnapshot: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
+public struct VMDiskUsage: Sendable, Equatable {
+    public let actualBytes: Int64
+    public let virtualBytes: Int64
+
+    public init(actualBytes: Int64, virtualBytes: Int64) {
+        self.actualBytes = actualBytes
+        self.virtualBytes = virtualBytes
+    }
+
+    public var actualGB: Double {
+        Double(actualBytes) / 1_073_741_824.0
+    }
+
+    public var virtualGB: Double {
+        Double(virtualBytes) / 1_073_741_824.0
+    }
+
+    public var formattedSummary: String {
+        String(format: "%.2f GB usados de %.0f GB", actualGB, virtualGB)
+    }
+}
+
+public struct VMRuntimeMetrics: Sendable, Equatable {
+    public let pid: Int32
+    public let cpuPercent: Double
+    public let memoryMB: Double
+
+    public init(pid: Int32, cpuPercent: Double, memoryMB: Double) {
+        self.pid = pid
+        self.cpuPercent = cpuPercent
+        self.memoryMB = memoryMB
+    }
+}
+
 public struct EnvironmentStatus: Sendable, Equatable {
     public let isAppleSilicon: Bool
     public let hostCPUCores: Int

@@ -96,6 +96,35 @@ public final class QMPClient: @unchecked Sendable {
         _ = try sendCommand("quit")
     }
 
+    public static func buildSendKeyCommand(keys: [String], holdTimeMs: Int = 100) -> String {
+        let clampedHold = max(0, holdTimeMs)
+        let keyEntries = keys.map { key -> String in
+            let escaped = key
+                .replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "\"", with: "\\\"")
+            return "{\"type\":\"qcode\",\"data\":\"\(escaped)\"}"
+        }.joined(separator: ",")
+        return "{\"execute\":\"send-key\",\"arguments\":{\"keys\":[\(keyEntries)],\"hold-time\":\(clampedHold)}}"
+    }
+
+    public func sendKeyCombination(_ keys: [String], holdTimeMs: Int = 100) throws {
+        guard !keys.isEmpty else { return }
+        let command = Self.buildSendKeyCommand(keys: keys, holdTimeMs: holdTimeMs)
+        _ = try sendCommand(command)
+    }
+
+    public func sendShiftF10() throws {
+        try sendKeyCombination(["shift", "f10"])
+    }
+
+    public func sendCtrlAltDelete() throws {
+        try sendKeyCombination(["ctrl", "alt", "delete"])
+    }
+
+    public func sendWinR() throws {
+        try sendKeyCombination(["meta_l", "r"])
+    }
+
     // MARK: - Private Socket Helpers (must hold lock)
 
     private func connectLocked() throws {

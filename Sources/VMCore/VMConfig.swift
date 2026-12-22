@@ -1,5 +1,34 @@
 import Foundation
 
+public enum VMGuestOS: String, Codable, CaseIterable, Sendable, Identifiable {
+    case windows11 = "windows11"
+    case ubuntu = "ubuntu"
+    case debian = "debian"
+    case fedora = "fedora"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .windows11: return "Windows 11 ARM64"
+        case .ubuntu: return "Ubuntu Linux ARM64"
+        case .debian: return "Debian Linux ARM64"
+        case .fedora: return "Fedora Linux ARM64"
+        }
+    }
+
+    public var isWindows: Bool {
+        self == .windows11
+    }
+
+    public var defaultDiskSizeGB: Int {
+        switch self {
+        case .windows11: return 64
+        case .ubuntu, .debian, .fedora: return 32
+        }
+    }
+}
+
 public enum VMDisplayMode: String, Codable, CaseIterable, Sendable, Identifiable {
     case cocoa = "cocoa"
     case spice = "spice"
@@ -31,6 +60,7 @@ public struct SharedFolder: Codable, Hashable, Identifiable, Sendable {
 public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
+    public var guestOS: VMGuestOS
     public var cpuCores: Int
     public var memoryGB: Int
     public var diskSizeGB: Int
@@ -43,11 +73,15 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
     public var enableTPM: Bool
     public var enableAutoProvisioning: Bool
     public var enableRetinaScaling: Bool
+    public var bootFromISOFirst: Bool
+    public var enableWebDAVSharing: Bool
+    public var webDAVPort: Int
     public var createdAt: Date
 
     public init(
         id: UUID = UUID(),
         name: String,
+        guestOS: VMGuestOS = .windows11,
         cpuCores: Int = 4,
         memoryGB: Int = 4,
         diskSizeGB: Int = 64,
@@ -60,10 +94,14 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         enableTPM: Bool = false,
         enableAutoProvisioning: Bool = true,
         enableRetinaScaling: Bool = true,
+        bootFromISOFirst: Bool = false,
+        enableWebDAVSharing: Bool = true,
+        webDAVPort: Int = 9843,
         createdAt: Date = Date()
     ) {
         self.id = id
         self.name = name
+        self.guestOS = guestOS
         self.cpuCores = cpuCores
         self.memoryGB = memoryGB
         self.diskSizeGB = diskSizeGB
@@ -76,12 +114,16 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         self.enableTPM = enableTPM
         self.enableAutoProvisioning = enableAutoProvisioning
         self.enableRetinaScaling = enableRetinaScaling
+        self.bootFromISOFirst = bootFromISOFirst
+        self.enableWebDAVSharing = enableWebDAVSharing
+        self.webDAVPort = webDAVPort
         self.createdAt = createdAt
     }
 
     private enum CodingKeys: String, CodingKey {
         case id
         case name
+        case guestOS
         case cpuCores
         case memoryGB
         case diskSizeGB
@@ -94,6 +136,9 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         case enableTPM
         case enableAutoProvisioning
         case enableRetinaScaling
+        case bootFromISOFirst
+        case enableWebDAVSharing
+        case webDAVPort
         case createdAt
     }
 
@@ -101,6 +146,7 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try container.decode(UUID.self, forKey: .id)
         self.name = try container.decode(String.self, forKey: .name)
+        self.guestOS = try container.decodeIfPresent(VMGuestOS.self, forKey: .guestOS) ?? .windows11
         self.cpuCores = try container.decodeIfPresent(Int.self, forKey: .cpuCores) ?? 4
         self.memoryGB = try container.decodeIfPresent(Int.self, forKey: .memoryGB) ?? 4
         self.diskSizeGB = try container.decodeIfPresent(Int.self, forKey: .diskSizeGB) ?? 64
@@ -113,6 +159,9 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         self.enableTPM = try container.decodeIfPresent(Bool.self, forKey: .enableTPM) ?? false
         self.enableAutoProvisioning = try container.decodeIfPresent(Bool.self, forKey: .enableAutoProvisioning) ?? true
         self.enableRetinaScaling = try container.decodeIfPresent(Bool.self, forKey: .enableRetinaScaling) ?? true
+        self.bootFromISOFirst = try container.decodeIfPresent(Bool.self, forKey: .bootFromISOFirst) ?? false
+        self.enableWebDAVSharing = try container.decodeIfPresent(Bool.self, forKey: .enableWebDAVSharing) ?? true
+        self.webDAVPort = try container.decodeIfPresent(Int.self, forKey: .webDAVPort) ?? 9843
         self.createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
     }
 }
