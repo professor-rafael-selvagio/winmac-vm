@@ -189,6 +189,38 @@ struct SidebarView: View {
             }
             .buttonStyle(.plain)
 
+            if let update = viewModel.availableUpdate {
+                Button {
+                    viewModel.showingUpdateSheet = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .foregroundStyle(.blue)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Atualização \(update.tagName)")
+                                .font(.caption)
+                                .fontWeight(.semibold)
+                                .foregroundStyle(.primary)
+                            Text("Clique para atualizar o WinMac VM")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(Color.blue.opacity(0.12))
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+
             Button {
                 viewModel.showingCreateWizard = true
             } label: {

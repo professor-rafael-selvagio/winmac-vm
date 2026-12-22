@@ -9,7 +9,7 @@
 **Autor:** Professor Rafael Selvagio  
 **Repositório:** [professor-rafael-selvagio/winmac-vm](https://github.com/professor-rafael-selvagio/winmac-vm)  
 **Página do Projeto:** https://professor-rafael-selvagio.github.io/winmac-vm/  
-**Instalador macOS (Apple Silicon):** [Baixar WinMacVM-1.1.0-arm64.dmg](https://github.com/professor-rafael-selvagio/winmac-vm/releases/download/v1.1.0/WinMacVM-1.1.0-arm64.dmg)
+**Instalador macOS (Apple Silicon):** [Baixar WinMacVM-1.1.1-arm64.dmg](https://github.com/professor-rafael-selvagio/winmac-vm/releases/download/v1.1.1/WinMacVM-1.1.1-arm64.dmg)
 
 O **WinMac VM** é um aplicativo nativo para macOS (Apple Silicon) desenvolvido em **Swift e SwiftUI** para criar, gerenciar e executar máquinas virtuais **Windows 11 ARM64** e **Linux ARM64** (Ubuntu, Debian, Fedora) com aceleração por hardware nativa da Apple (**Hypervisor Framework / HVF**) via **QEMU**, oferecendo disco NVMe, gráficos VirtIO-GPU redimensionáveis, provisionamento automático, servidor WebDAV embutido para pastas compartilhadas, snapshots e compactação de disco QCOW2.
 
@@ -77,7 +77,7 @@ brew install --cask --force professor-rafael-selvagio/winmac-vm/winmac-vm
 
 ### Opção 2 — Instalador `.dmg` direto
 
-1. Baixe [WinMacVM-1.1.0-arm64.dmg](https://github.com/professor-rafael-selvagio/winmac-vm/releases/download/v1.1.0/WinMacVM-1.1.0-arm64.dmg) e arraste `WinMac VM.app` para a pasta **Aplicativos**.
+1. Baixe [WinMacVM-1.1.1-arm64.dmg](https://github.com/professor-rafael-selvagio/winmac-vm/releases/download/v1.1.1/WinMacVM-1.1.1-arm64.dmg) e arraste `WinMac VM.app` para a pasta **Aplicativos**.
 2. Como este é um projeto open-source sem notarização paga Apple Developer, na primeira abertura o macOS pode exibir o alerta do Gatekeeper. Para liberar uma única vez:
    - Vá em **Ajustes do Sistema → Privacidade e Segurança → Abrir Mesmo Assim**, **ou**
    - Execute no Terminal:

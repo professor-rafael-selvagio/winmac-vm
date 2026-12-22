@@ -223,4 +223,41 @@ struct VMCoreTests {
         #expect(!intelHost.isReadyToRun)
         #expect(intelHost.missingDependencies.isEmpty)
     }
+
+    @Test("UpdateChecker compares semantic versions accurately")
+    func updateCheckerComparesSemVer() {
+        #expect(UpdateChecker.isVersion("1.1.1", newerThan: "1.1.0"))
+        #expect(UpdateChecker.isVersion("v1.2.0", newerThan: "1.1.9"))
+        #expect(UpdateChecker.isVersion("2.0.0", newerThan: "1.9.9"))
+        #expect(!UpdateChecker.isVersion("1.1.1", newerThan: "1.1.1"))
+        #expect(!UpdateChecker.isVersion("1.0.9", newerThan: "1.1.0"))
+    }
+
+    @Test("UpdateChecker parses GitHub latest release JSON with DMG asset")
+    func updateCheckerParsesGitHubReleaseJSON() throws {
+        let json = """
+        {
+          "tag_name": "v1.1.1",
+          "name": "WinMac VM v1.1.1 (Apple Silicon)",
+          "body": "Correções ABNT2 e verificador de atualizações.",
+          "html_url": "https://github.com/professor-rafael-selvagio/winmac-vm/releases/tag/v1.1.1",
+          "assets": [
+            {
+              "name": "WinMacVM-1.1.1-arm64.dmg.sha256",
+              "browser_download_url": "https://example.com/WinMacVM-1.1.1-arm64.dmg.sha256"
+            },
+            {
+              "name": "WinMacVM-1.1.1-arm64.dmg",
+              "browser_download_url": "https://example.com/WinMacVM-1.1.1-arm64.dmg"
+            }
+          ]
+        }
+        """
+
+        let info = try UpdateChecker.parseLatestReleaseJSON(Data(json.utf8))
+        #expect(info.version == "1.1.1")
+        #expect(info.tagName == "v1.1.1")
+        #expect(info.title == "WinMac VM v1.1.1 (Apple Silicon)")
+        #expect(info.dmgDownloadURL?.absoluteString == "https://example.com/WinMacVM-1.1.1-arm64.dmg")
+    }
 }

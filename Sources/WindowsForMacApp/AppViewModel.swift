@@ -22,6 +22,12 @@ public final class AppViewModel: ObservableObject {
     @Published public var virtIODownloadStatusText: String = ""
     @Published public var isInstallingQEMU: Bool = false
     @Published public var brewInstallLogs: String = ""
+    @Published public var availableUpdate: AppReleaseInfo?
+    @Published public var isCheckingUpdates: Bool = false
+    @Published public var updateStatusMessage: String?
+    @Published public var showingUpdateSheet: Bool = false
+    @Published public var isUpdatingViaBrew: Bool = false
+    @Published public var updateBrewLogs: String = ""
     @Published public var alertMessage: String?
     @Published public var showingCreateWizard = false
     @Published public var showingSettings = false
@@ -39,6 +45,104 @@ public final class AppViewModel: ObservableObject {
     }
 
     // MARK: - Computed Helpers
+
+    public var currentAppVersion: String {
+        UpdateChecker.currentAppVersion()
+    }
+
+    public func checkForUpdates(silent: Bool = false) {
+        guard !isCheckingUpdates else { return }
+        isCheckingUpdates = true
+        if !silent {
+            updateStatusMessage = nil
+        }
+
+        let current = currentAppVersion
+        Task {
+            do {
+                let result = try await UpdateChecker().checkForUpdates(currentVersion: current)
+                await MainActor.run {
+                    self.isCheckingUpdates = false
+                    switch result {
+                    case .upToDate(let version):
+                        self.availableUpdate = nil
+                        self.updateStatusMessage = "Você já está na versão mais recente (v\(version))."
+                    case .updateAvailable(_, let latest):
+                        self.availableUpdate = latest
+                        self.updateStatusMessage = "Nova versão \(latest.tagName) disponível!"
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    self.isCheckingUpdates = false
+                    if !silent {
+                        self.updateStatusMessage = "Erro ao verificar atualizações: \(error.localizedDescription)"
+                    }
+                }
+            }
+        }
+    }
+
+    public func updateAppViaHomebrew() {
+        guard !isUpdatingViaBrew else { return }
+        let brewPath = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
+            .first { FileManager.default.isExecutableFile(atPath: $0) }
+        guard let brewPath else {
+            updateBrewLogs = "Homebrew não encontrado. Baixe o novo .dmg diretamente pelo botão 'Baixar .dmg'."
+            return
+        }
+
+        isUpdatingViaBrew = true
+        updateBrewLogs = "==> Executando: \(brewPath) update && \(brewPath) install --cask --force professor-rafael-selvagio/winmac-vm/winmac-vm\n"
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+            process.arguments = [
+                "-lc",
+                "\(brewPath) update && \(brewPath) install --cask --force professor-rafael-selvagio/winmac-vm/winmac-vm",
+            ]
+            var env = ProcessInfo.processInfo.environment
+            env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+            process.environment = env
+
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = pipe
+
+            pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+                let data = handle.availableData
+                guard !data.isEmpty, let chunk = String(data: data, encoding: .utf8) else { return }
+                Task { @MainActor [weak self] in
+                    self?.updateBrewLogs.append(chunk)
+                }
+            }
+
+            do {
+                try process.run()
+                process.waitUntilExit()
+                pipe.fileHandleForReading.readabilityHandler = nil
+                let exitCode = process.terminationStatus
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.isUpdatingViaBrew = false
+                    if exitCode == 0 {
+                        self.updateBrewLogs.append("\n==> Atualização concluída! Feche e abra novamente o WinMac VM para usar a nova versão.\n")
+                        self.availableUpdate = nil
+                        self.updateStatusMessage = "Atualização instalada com sucesso! Reinicie o WinMac VM."
+                    } else {
+                        self.updateBrewLogs.append("\n==> Falha na atualização (código \(exitCode)). Tente baixar o .dmg manualmente.\n")
+                    }
+                }
+            } catch {
+                pipe.fileHandleForReading.readabilityHandler = nil
+                Task { @MainActor [weak self] in
+                    self?.isUpdatingViaBrew = false
+                    self?.updateBrewLogs.append("\nErro ao executar Homebrew: \(error.localizedDescription)\n")
+                }
+            }
+        }
+    }
 
     public var selectedVM: VMConfig? {
         guard let selectedVMID else { return nil }

@@ -22,6 +22,17 @@ struct WindowsForMacApp: App {
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button {
+                        viewModel.showingUpdateSheet = true
+                        viewModel.checkForUpdates(silent: false)
+                    } label: {
+                        Label(
+                            viewModel.availableUpdate != nil ? "Atualizar (\(viewModel.availableUpdate!.tagName))" : "Atualizações",
+                            systemImage: viewModel.availableUpdate != nil ? "arrow.down.circle.fill" : "arrow.triangle.2.circlepath"
+                        )
+                    }
+                    .help("Verificar atualizações do WinMac VM no GitHub")
+
+                    Button {
                         viewModel.refreshEnvironment()
                         viewModel.showingEnvironmentSheet = true
                     } label: {
@@ -34,7 +45,7 @@ struct WindowsForMacApp: App {
                     } label: {
                         Label("Nova VM", systemImage: "plus")
                     }
-                    .help("Criar nova máquina virtual Windows 11")
+                    .help("Criar nova máquina virtual")
                 }
             }
             .sheet(isPresented: $viewModel.showingCreateWizard) {
@@ -43,10 +54,16 @@ struct WindowsForMacApp: App {
             .sheet(isPresented: $viewModel.showingEnvironmentSheet) {
                 EnvironmentSetupView(viewModel: viewModel)
             }
+            .sheet(isPresented: $viewModel.showingUpdateSheet) {
+                UpdateSheetView(viewModel: viewModel)
+            }
             .sheet(isPresented: $viewModel.showingSettings) {
                 if let selectedVM = viewModel.selectedVM {
                     SettingsSheetView(viewModel: viewModel, vm: selectedVM)
                 }
+            }
+            .onAppear {
+                viewModel.checkForUpdates(silent: true)
             }
             .alert(
                 "WindowsForMac",
@@ -79,6 +96,14 @@ struct WindowsForMacApp: App {
                     viewModel.showingEnvironmentSheet = true
                 }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
+
+                Divider()
+
+                Button("Verificar Atualizações...") {
+                    viewModel.showingUpdateSheet = true
+                    viewModel.checkForUpdates(silent: false)
+                }
+                .keyboardShortcut("u", modifiers: [.command, .shift])
             }
         }
     }
