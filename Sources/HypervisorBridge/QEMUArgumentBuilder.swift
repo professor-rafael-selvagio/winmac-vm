@@ -46,7 +46,7 @@ public struct QEMUArgumentBuilder: Sendable {
         var args: [String] = []
 
         // Identity & Machine (Apple Silicon HVF)
-        args.append(contentsOf: ["-name", config.name])
+        args.append(contentsOf: ["-name", sanitizeWindowTitle(config.name)])
         args.append(contentsOf: ["-M", "virt,highmem=on"])
         args.append(contentsOf: ["-accel", "hvf"])
         args.append(contentsOf: ["-cpu", "host"])
@@ -201,5 +201,17 @@ public struct QEMUArgumentBuilder: Sendable {
             .trimmingCharacters(in: CharacterSet(charactersIn: "_"))
 
         return sanitized.isEmpty ? "share\(fallbackIndex)" : sanitized
+    }
+
+    public static func sanitizeWindowTitle(_ name: String) -> String {
+        let normalizedDashes = name
+            .replacingOccurrences(of: "—", with: "-")
+            .replacingOccurrences(of: "–", with: "-")
+        let folded = normalizedDashes.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+        let asciiOnly = folded.unicodeScalars
+            .filter { $0.isASCII && $0.value >= 32 && $0.value < 127 }
+            .map { Character($0) }
+        let trimmed = String(asciiOnly).trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "WinMac VM" : trimmed
     }
 }

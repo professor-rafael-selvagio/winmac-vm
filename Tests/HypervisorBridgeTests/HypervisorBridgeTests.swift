@@ -59,6 +59,7 @@ struct HypervisorBridgeTests {
         #expect(!argsDefaultHVF.contains("-tpmdev"))
 
         #expect(containsPair(args, "-name", "Win11 ARM64"))
+        #expect(QEMUArgumentBuilder.sanitizeWindowTitle("Windows 11 — Área de Trabalho") == "Windows 11 - Area de Trabalho")
         #expect(containsPair(args, "-M", "virt,highmem=on"))
         #expect(containsPair(args, "-accel", "hvf"))
         #expect(containsPair(args, "-cpu", "host"))

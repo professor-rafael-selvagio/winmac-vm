@@ -51,7 +51,7 @@ public struct UpdateChecker: Sendable {
     public static let latestReleaseAPIURL = URL(
         string: "https://api.github.com/repos/professor-rafael-selvagio/winmac-vm/releases/latest"
     )!
-    public static let fallbackVersion = "1.1.1"
+    public static let fallbackVersion = "1.1.2"
 
     public init() {}
 
