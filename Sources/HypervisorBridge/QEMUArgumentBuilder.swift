@@ -142,18 +142,18 @@ public struct QEMUArgumentBuilder: Sendable {
             ])
         }
 
-        // Display & GPU — edid=off locks the guest resolution to xres x yres on every boot
-        // (prevents macOS Retina Cocoa resize events from scrambling Windows resolution at startup),
-        // while zoom-to-fit=on still lets the user freely resize the macOS window.
+        // Display & GPU — edid=on is required by Windows viogpudo to expose resolutions,
+        // and omitting zoom-to-fit=on at boot prevents macOS Cocoa from overriding xres/yres
+        // during startup (users can still toggle View -> Zoom To Fit in the QEMU menu bar).
         let res = config.displayResolution
         args.append(contentsOf: [
-            "-device", "virtio-gpu-pci,edid=off,xres=\(res.width),yres=\(res.height)",
+            "-device", "virtio-gpu-pci,edid=on,xres=\(res.width),yres=\(res.height)",
         ])
 
         switch config.displayMode {
         case .cocoa:
             args.append(contentsOf: [
-                "-display", "cocoa,show-cursor=on,zoom-to-fit=on",
+                "-display", "cocoa,show-cursor=on",
             ])
         case .spice:
             args.append(contentsOf: [

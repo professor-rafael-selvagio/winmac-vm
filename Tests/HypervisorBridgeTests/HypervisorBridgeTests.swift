@@ -75,8 +75,8 @@ struct HypervisorBridgeTests {
         #expect(containsPair(args, "-tpmdev", "emulator,id=tpm0,chardev=chrtpm"))
         #expect(containsPair(args, "-device", "tpm-tis-device,tpmdev=tpm0"))
 
-        #expect(containsPair(args, "-device", "virtio-gpu-pci,edid=off,xres=1440,yres=900"))
-        #expect(containsPair(args, "-display", "cocoa,show-cursor=on,zoom-to-fit=on"))
+        #expect(containsPair(args, "-device", "virtio-gpu-pci,edid=on,xres=1440,yres=900"))
+        #expect(containsPair(args, "-display", "cocoa,show-cursor=on"))
 
         #expect(containsPair(args, "-device", "qemu-xhci"))
         #expect(containsPair(args, "-device", "usb-kbd"))
@@ -148,7 +148,7 @@ struct HypervisorBridgeTests {
             smbServerPath: "/opt/homebrew/sbin/samba-dot-org-smbd"
         )
 
-        #expect(!args.contains("cocoa,show-cursor=on,zoom-to-fit=on"))
+        #expect(!args.contains("cocoa,show-cursor=on"))
         #expect(containsPair(args, "-spice", "port=5930,addr=127.0.0.1,disable-ticketing=on"))
         #expect(containsPair(args, "-device", "virtio-serial-pci"))
         #expect(containsPair(args, "-chardev", "spicevmc,id=vdagent,name=vdagent"))
