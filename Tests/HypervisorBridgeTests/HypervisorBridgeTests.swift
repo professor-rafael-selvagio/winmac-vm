@@ -317,6 +317,7 @@ struct HypervisorBridgeTests {
         let virtioOnlyArgs = QEMUArgumentBuilder.buildArguments(config: dualGPUConfig, paths: paths, smbServerPath: nil)
         #expect(!virtioOnlyArgs.contains("ramfb"))
         #expect(containsPair(virtioOnlyArgs, "-device", "virtio-gpu-pci,edid=on,xres=1920,yres=1080"))
+        #expect(containsPair(virtioOnlyArgs, "-display", "cocoa,show-cursor=on"))
     }
 
     @Test("WebDAVServer.buildPropfindXML lists files and subfolders and prevents traversal")

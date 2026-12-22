@@ -150,20 +150,22 @@ public struct QEMUArgumentBuilder: Sendable {
             case .ramfb:
                 args.append(contentsOf: [
                     "-device", "ramfb",
+                    "-display", "cocoa,show-cursor=on,zoom-to-fit=on",
                 ])
             case .ramfbAndVirtioGPU:
                 args.append(contentsOf: [
                     "-device", "ramfb",
                     "-device", "virtio-gpu-pci,edid=on,xres=\(res.width),yres=\(res.height)",
+                    "-display", "cocoa,show-cursor=on",
                 ])
             case .virtioGPU:
+                // Omit zoom-to-fit=on so Cocoa does not send arbitrary shrunk window dimensions (e.g. 1003x564)
+                // into virtio-gpu's EDID, preserving the exact xres x yres (e.g. 1440x900) on every boot.
                 args.append(contentsOf: [
                     "-device", "virtio-gpu-pci,edid=on,xres=\(res.width),yres=\(res.height)",
+                    "-display", "cocoa,show-cursor=on",
                 ])
             }
-            args.append(contentsOf: [
-                "-display", "cocoa,show-cursor=on,zoom-to-fit=on",
-            ])
         case .spice:
             args.append(contentsOf: [
                 "-device", "virtio-gpu-pci,edid=on,xres=\(res.width),yres=\(res.height)",
