@@ -111,17 +111,19 @@ public struct QEMUArgumentBuilder: Sendable {
             ])
         }
 
-        // Network NAT (VirtIO) + SMB share for first shared folder when Samba (smbd) is installed
+        // Network NAT (VirtIO) + optional SMB share + optional RDP port forwarding (127.0.0.1:<rdpPort> -> guest:3389)
         let validSharedFolders = config.sharedFolders.filter { !$0.hostPath.isEmpty }
+        var netdevOptions = "user,id=net0"
         if let firstFolder = validSharedFolders.first, smbServerPath != nil {
-            args.append(contentsOf: [
-                "-netdev", "user,id=net0,smb=\(firstFolder.hostPath)",
-            ])
-        } else {
-            args.append(contentsOf: [
-                "-netdev", "user,id=net0",
-            ])
+            netdevOptions += ",smb=\(firstFolder.hostPath)"
         }
+        if config.enableRDPForwarding {
+            let hostPort = max(1024, min(65535, config.rdpPort))
+            netdevOptions += ",hostfwd=tcp:127.0.0.1:\(hostPort)-:3389"
+        }
+        args.append(contentsOf: [
+            "-netdev", netdevOptions,
+        ])
         args.append(contentsOf: [
             "-device", "virtio-net-pci,netdev=net0",
         ])
@@ -143,14 +145,25 @@ public struct QEMUArgumentBuilder: Sendable {
         }
 
         // Display & GPU
-        // For macOS Cocoa display, use ramfb (native EDK2 ArmVirt UEFI GOP framebuffer — works out of the box
-        // on Windows 11 ARM64 and Linux without external GPU drivers and supports up to 1920x1200+ via UEFI OVMF settings).
-        // For SPICE display, use virtio-gpu-pci with EDID + vdagent.
         let res = config.displayResolution
         switch config.displayMode {
         case .cocoa:
+            switch config.gpuDevice {
+            case .ramfb:
+                args.append(contentsOf: [
+                    "-device", "ramfb",
+                ])
+            case .ramfbAndVirtioGPU:
+                args.append(contentsOf: [
+                    "-device", "ramfb",
+                    "-device", "virtio-gpu-pci,edid=on,xres=\(res.width),yres=\(res.height)",
+                ])
+            case .virtioGPU:
+                args.append(contentsOf: [
+                    "-device", "virtio-gpu-pci,edid=on,xres=\(res.width),yres=\(res.height)",
+                ])
+            }
             args.append(contentsOf: [
-                "-device", "ramfb",
                 "-display", "cocoa,show-cursor=on,zoom-to-fit=on",
             ])
         case .spice:

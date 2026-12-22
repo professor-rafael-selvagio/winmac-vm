@@ -83,6 +83,33 @@ public enum VMDisplayResolution: String, Codable, CaseIterable, Sendable, Identi
     }
 }
 
+public enum VMGPUDevice: String, Codable, CaseIterable, Sendable, Identifiable {
+    case ramfb = "ramfb"
+    case ramfbAndVirtioGPU = "ramfb_virtio_gpu"
+    case virtioGPU = "virtio_gpu"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .ramfb:
+            return "ramfb (Máxima compatibilidade — até 1024×768)"
+        case .ramfbAndVirtioGPU:
+            return "ramfb + VirtIO GPU (Transição — instalar driver sem tela preta)"
+        case .virtioGPU:
+            return "VirtIO GPU 256 MB (Alta resolução — 1440×900 / 1920×1080)"
+        }
+    }
+
+    public var shortName: String {
+        switch self {
+        case .ramfb: return "ramfb (Nativo)"
+        case .ramfbAndVirtioGPU: return "ramfb + VirtIO GPU"
+        case .virtioGPU: return "VirtIO GPU (256 MB)"
+        }
+    }
+}
+
 public struct SharedFolder: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
@@ -110,6 +137,7 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
     public var sharedFolders: [SharedFolder]
     public var displayMode: VMDisplayMode
     public var displayResolution: VMDisplayResolution
+    public var gpuDevice: VMGPUDevice
     public var enableAudio: Bool
     public var enableTPM: Bool
     public var enableAutoProvisioning: Bool
@@ -117,6 +145,8 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
     public var bootFromISOFirst: Bool
     public var enableWebDAVSharing: Bool
     public var webDAVPort: Int
+    public var enableRDPForwarding: Bool
+    public var rdpPort: Int
     public var createdAt: Date
 
     public init(
@@ -132,6 +162,7 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         sharedFolders: [SharedFolder] = [],
         displayMode: VMDisplayMode = .cocoa,
         displayResolution: VMDisplayResolution = .wxga1440x900,
+        gpuDevice: VMGPUDevice = .ramfb,
         enableAudio: Bool = true,
         enableTPM: Bool = false,
         enableAutoProvisioning: Bool = true,
@@ -139,6 +170,8 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         bootFromISOFirst: Bool = false,
         enableWebDAVSharing: Bool = true,
         webDAVPort: Int = 9843,
+        enableRDPForwarding: Bool = true,
+        rdpPort: Int = 3389,
         createdAt: Date = Date()
     ) {
         self.id = id
@@ -153,6 +186,7 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         self.sharedFolders = sharedFolders
         self.displayMode = displayMode
         self.displayResolution = displayResolution
+        self.gpuDevice = gpuDevice
         self.enableAudio = enableAudio
         self.enableTPM = enableTPM
         self.enableAutoProvisioning = enableAutoProvisioning
@@ -160,6 +194,8 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         self.bootFromISOFirst = bootFromISOFirst
         self.enableWebDAVSharing = enableWebDAVSharing
         self.webDAVPort = webDAVPort
+        self.enableRDPForwarding = enableRDPForwarding
+        self.rdpPort = rdpPort
         self.createdAt = createdAt
     }
 
@@ -176,6 +212,7 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         case sharedFolders
         case displayMode
         case displayResolution
+        case gpuDevice
         case enableAudio
         case enableTPM
         case enableAutoProvisioning
@@ -183,6 +220,8 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         case bootFromISOFirst
         case enableWebDAVSharing
         case webDAVPort
+        case enableRDPForwarding
+        case rdpPort
         case createdAt
     }
 
@@ -200,6 +239,7 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         self.sharedFolders = try container.decodeIfPresent([SharedFolder].self, forKey: .sharedFolders) ?? []
         self.displayMode = try container.decodeIfPresent(VMDisplayMode.self, forKey: .displayMode) ?? .cocoa
         self.displayResolution = try container.decodeIfPresent(VMDisplayResolution.self, forKey: .displayResolution) ?? .wxga1440x900
+        self.gpuDevice = try container.decodeIfPresent(VMGPUDevice.self, forKey: .gpuDevice) ?? .ramfb
         self.enableAudio = try container.decodeIfPresent(Bool.self, forKey: .enableAudio) ?? true
         self.enableTPM = try container.decodeIfPresent(Bool.self, forKey: .enableTPM) ?? false
         self.enableAutoProvisioning = try container.decodeIfPresent(Bool.self, forKey: .enableAutoProvisioning) ?? true
@@ -207,6 +247,8 @@ public struct VMConfig: Codable, Hashable, Identifiable, Sendable {
         self.bootFromISOFirst = try container.decodeIfPresent(Bool.self, forKey: .bootFromISOFirst) ?? false
         self.enableWebDAVSharing = try container.decodeIfPresent(Bool.self, forKey: .enableWebDAVSharing) ?? true
         self.webDAVPort = try container.decodeIfPresent(Int.self, forKey: .webDAVPort) ?? 9843
+        self.enableRDPForwarding = try container.decodeIfPresent(Bool.self, forKey: .enableRDPForwarding) ?? true
+        self.rdpPort = try container.decodeIfPresent(Int.self, forKey: .rdpPort) ?? 3389
         self.createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
     }
 }

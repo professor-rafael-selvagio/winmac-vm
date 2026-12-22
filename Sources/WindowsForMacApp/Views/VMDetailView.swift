@@ -312,10 +312,40 @@ struct VMDetailView: View {
                     )
                     hardwareCard(
                         icon: "display",
-                        title: "Display",
-                        value: vm.displayMode == .cocoa ? "Cocoa Nativo" : "SPICE",
-                        detail: vm.enableRetinaScaling ? "Escala Retina ativa" : "Escala padrão"
+                        title: "Display / GPU",
+                        value: vm.gpuDevice.shortName,
+                        detail: vm.gpuDevice == .ramfb ? "Cocoa + zoom-to-fit" : "\(vm.displayResolution.width)×\(vm.displayResolution.height)"
                     )
+                    if vm.guestOS.isWindows && vm.enableRDPForwarding {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "desktopcomputer")
+                                    .foregroundStyle(.blue)
+                                Text("RDP (Windows App)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button {
+                                    viewModel.copyToClipboard("127.0.0.1:\(vm.rdpPort)")
+                                } label: {
+                                    Image(systemName: "doc.on.doc")
+                                        .font(.caption)
+                                }
+                                .buttonStyle(.borderless)
+                                .help("Copiar endereço RDP")
+                            }
+                            Text("127.0.0.1:\(vm.rdpPort)")
+                                .font(.title3)
+                                .fontWeight(.semibold)
+                                .monospaced()
+                            Text("Resolução Retina & Clipboard via RDP")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                    }
                     if vm.guestOS.isWindows {
                         hardwareCard(
                             icon: "lock.shield",

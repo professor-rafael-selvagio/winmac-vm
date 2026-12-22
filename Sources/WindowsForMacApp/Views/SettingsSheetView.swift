@@ -13,12 +13,15 @@ struct SettingsSheetView: View {
         @Published var memoryGB: Int = 4
         @Published var displayMode: VMDisplayMode = .cocoa
         @Published var displayResolution: VMDisplayResolution = .wxga1440x900
+        @Published var gpuDevice: VMGPUDevice = .ramfb
         @Published var enableAudio: Bool = true
         @Published var enableTPM: Bool = true
         @Published var enableRetinaScaling: Bool = true
         @Published var bootFromISOFirst: Bool = false
         @Published var enableWebDAVSharing: Bool = true
         @Published var webDAVPort: Int = 9843
+        @Published var enableRDPForwarding: Bool = true
+        @Published var rdpPort: Int = 3389
         @Published var windowsISOPath: String = ""
         @Published var virtioISOPath: String = ""
     }
@@ -84,7 +87,13 @@ struct SettingsSheetView: View {
                         }
                     }
 
-                    Picker("Resolução Fixa", selection: $form.displayResolution) {
+                    Picker("Placa de Vídeo (GPU)", selection: $form.gpuDevice) {
+                        ForEach(VMGPUDevice.allCases) { gpu in
+                            Text(gpu.displayName).tag(gpu)
+                        }
+                    }
+
+                    Picker("Resolução (VirtIO GPU)", selection: $form.displayResolution) {
                         ForEach(VMDisplayResolution.allCases) { resolution in
                             Text(resolution.displayName).tag(resolution)
                         }
@@ -111,6 +120,24 @@ struct SettingsSheetView: View {
                             .frame(width: 90)
                             .multilineTextAlignment(.trailing)
                             Stepper("", value: $form.webDAVPort, in: 1024...65535)
+                                .labelsHidden()
+                        }
+                    }
+
+                    Toggle("Área de Trabalho Remota (RDP → 3389)", isOn: $form.enableRDPForwarding)
+                    if form.enableRDPForwarding {
+                        HStack {
+                            Text("Porta RDP no Mac")
+                            Spacer()
+                            TextField(
+                                "3389",
+                                value: $form.rdpPort,
+                                format: .number.grouping(.never)
+                            )
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 90)
+                            .multilineTextAlignment(.trailing)
+                            Stepper("", value: $form.rdpPort, in: 1024...65535)
                                 .labelsHidden()
                         }
                     }
@@ -165,12 +192,15 @@ struct SettingsSheetView: View {
             form.memoryGB = vm.memoryGB
             form.displayMode = vm.displayMode
             form.displayResolution = vm.displayResolution
+            form.gpuDevice = vm.gpuDevice
             form.enableAudio = vm.enableAudio
             form.enableTPM = vm.enableTPM
             form.enableRetinaScaling = vm.enableRetinaScaling
             form.bootFromISOFirst = vm.bootFromISOFirst
             form.enableWebDAVSharing = vm.enableWebDAVSharing
             form.webDAVPort = vm.webDAVPort
+            form.enableRDPForwarding = vm.enableRDPForwarding
+            form.rdpPort = vm.rdpPort
             form.windowsISOPath = vm.windowsISOPath ?? ""
             form.virtioISOPath = vm.virtioISOPath ?? ""
         }
@@ -183,12 +213,15 @@ struct SettingsSheetView: View {
         updated.memoryGB = form.memoryGB
         updated.displayMode = form.displayMode
         updated.displayResolution = form.displayResolution
+        updated.gpuDevice = form.gpuDevice
         updated.enableAudio = form.enableAudio
         updated.enableTPM = form.enableTPM
         updated.enableRetinaScaling = form.enableRetinaScaling
         updated.bootFromISOFirst = form.bootFromISOFirst
         updated.enableWebDAVSharing = form.enableWebDAVSharing
         updated.webDAVPort = max(1, min(65535, form.webDAVPort))
+        updated.enableRDPForwarding = form.enableRDPForwarding
+        updated.rdpPort = max(1024, min(65535, form.rdpPort))
 
         let trimmedWinISO = form.windowsISOPath.trimmingCharacters(in: .whitespacesAndNewlines)
         updated.windowsISOPath = trimmedWinISO.isEmpty ? nil : trimmedWinISO
