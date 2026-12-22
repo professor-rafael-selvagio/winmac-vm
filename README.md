@@ -57,7 +57,7 @@ O projeto foi estruturado de forma modular em SwiftPM com quatro módulos princi
 ### Opção 1 — Via Homebrew Cask (sem aviso do Gatekeeper + instala QEMU automaticamente)
 
 ```bash
-brew install --cask --no-quarantine professor-rafael-selvagio/winmac-vm/winmac-vm
+brew install --cask professor-rafael-selvagio/winmac-vm/winmac-vm
 ```
 
 ### Opção 2 — Instalador `.dmg` direto
