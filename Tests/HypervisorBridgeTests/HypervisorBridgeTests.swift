@@ -257,6 +257,13 @@ struct HypervisorBridgeTests {
         #expect(keys[0] == ["type": "qcode", "data": "ctrl"])
         #expect(keys[1] == ["type": "qcode", "data": "alt"])
         #expect(keys[2] == ["type": "qcode", "data": "delete"])
+
+        // ABNT2 punctuation mapping (for URLs like http://10.0.2.2:9843)
+        #expect(QMPClient.qcodes(for: ":", layout: .abnt2) == ["shift", "slash"])
+        #expect(QMPClient.qcodes(for: "/", layout: .abnt2) == ["kp_divide"])
+        #expect(QMPClient.qcodes(for: ";", layout: .abnt2) == ["slash"])
+        #expect(QMPClient.qcodes(for: "\\", layout: .abnt2) == ["less"])
+        #expect(QMPClient.qcodes(for: "ç", layout: .abnt2) == ["semicolon"])
     }
 
     @Test("DiskManager parses qemu-img info JSON output")

@@ -125,7 +125,12 @@ public final class QMPClient: @unchecked Sendable {
         try sendKeyCombination(["meta_l", "r"])
     }
 
-    public static func qcodes(for character: Character) -> [String]? {
+    public enum KeyboardLayout: String, Sendable, CaseIterable {
+        case abnt2
+        case us
+    }
+
+    public static func qcodes(for character: Character, layout: KeyboardLayout = .abnt2) -> [String]? {
         switch character {
         case "a"..."z":
             return [String(character)]
@@ -147,22 +152,6 @@ public final class QMPClient: @unchecked Sendable {
             return ["equal"]
         case "+":
             return ["shift", "equal"]
-        case "[":
-            return ["bracket_left"]
-        case "{":
-            return ["shift", "bracket_left"]
-        case "]":
-            return ["bracket_right"]
-        case "}":
-            return ["shift", "bracket_right"]
-        case ";":
-            return ["semicolon"]
-        case ":":
-            return ["shift", "semicolon"]
-        case "'":
-            return ["apostrophe"]
-        case "\"":
-            return ["shift", "apostrophe"]
         case ",":
             return ["comma"]
         case "<":
@@ -172,17 +161,9 @@ public final class QMPClient: @unchecked Sendable {
         case ">":
             return ["shift", "dot"]
         case "/":
-            return ["slash"]
-        case "?":
-            return ["shift", "slash"]
-        case "\\":
-            return ["backslash"]
-        case "|":
-            return ["shift", "backslash"]
-        case "`":
-            return ["grave_accent"]
-        case "~":
-            return ["shift", "grave_accent"]
+            return ["kp_divide"]
+        case "*":
+            return ["kp_multiply"]
         case "!":
             return ["shift", "1"]
         case "@":
@@ -193,24 +174,87 @@ public final class QMPClient: @unchecked Sendable {
             return ["shift", "4"]
         case "%":
             return ["shift", "5"]
-        case "^":
-            return ["shift", "6"]
         case "&":
             return ["shift", "7"]
-        case "*":
-            return ["shift", "8"]
         case "(":
             return ["shift", "9"]
         case ")":
             return ["shift", "0"]
         default:
-            return nil
+            break
+        }
+
+        switch layout {
+        case .abnt2:
+            switch character {
+            case ";":
+                return ["slash"]
+            case ":":
+                return ["shift", "slash"]
+            case "?":
+                return ["alt_r", "w"]
+            case "\\":
+                return ["less"]
+            case "|":
+                return ["shift", "less"]
+            case "'":
+                return ["grave_accent"]
+            case "\"":
+                return ["shift", "grave_accent"]
+            case "[":
+                return ["bracket_right"]
+            case "{":
+                return ["shift", "bracket_right"]
+            case "]":
+                return ["backslash"]
+            case "}":
+                return ["shift", "backslash"]
+            case "ç":
+                return ["semicolon"]
+            case "Ç":
+                return ["shift", "semicolon"]
+            default:
+                return nil
+            }
+        case .us:
+            switch character {
+            case ";":
+                return ["semicolon"]
+            case ":":
+                return ["shift", "semicolon"]
+            case "?":
+                return ["shift", "slash"]
+            case "\\":
+                return ["backslash"]
+            case "|":
+                return ["shift", "backslash"]
+            case "'":
+                return ["apostrophe"]
+            case "\"":
+                return ["shift", "apostrophe"]
+            case "[":
+                return ["bracket_left"]
+            case "{":
+                return ["shift", "bracket_left"]
+            case "]":
+                return ["bracket_right"]
+            case "}":
+                return ["shift", "bracket_right"]
+            case "`":
+                return ["grave_accent"]
+            case "~":
+                return ["shift", "grave_accent"]
+            case "^":
+                return ["shift", "6"]
+            default:
+                return nil
+            }
         }
     }
 
-    public func typeText(_ text: String, keyDelayMs: UInt32 = 15) throws {
+    public func typeText(_ text: String, layout: KeyboardLayout = .abnt2, keyDelayMs: UInt32 = 15) throws {
         for char in text {
-            guard let keys = Self.qcodes(for: char) else { continue }
+            guard let keys = Self.qcodes(for: char, layout: layout) else { continue }
             try sendKeyCombination(keys, holdTimeMs: 25)
             if keyDelayMs > 0 {
                 usleep(keyDelayMs * 1000)
