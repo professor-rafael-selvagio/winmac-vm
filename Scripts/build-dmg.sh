@@ -6,11 +6,10 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 cd "$PROJECT_ROOT"
 
-APP_NAME="WindowsForMac"
-DISPLAY_NAME="WinMac VM"
-VERSION="${VERSION:-1.0.0}"
+VERSION="${VERSION:-1.1.0}"
+BUNDLE_NAME="WinMac VM"
 DIST_DIR="$PROJECT_ROOT/dist"
-APP_BUNDLE="$DIST_DIR/${APP_NAME}.app"
+APP_BUNDLE="$DIST_DIR/${BUNDLE_NAME}.app"
 DMG_NAME="WinMacVM-${VERSION}-arm64.dmg"
 DMG_PATH="$DIST_DIR/${DMG_NAME}"
 STAGING_DIR="$(mktemp -d /tmp/winmac-dmg.XXXXXX)"
@@ -26,20 +25,24 @@ if [[ ! -d "$APP_BUNDLE" ]]; then
 fi
 
 echo "==> Preparing DMG staging directory..."
-cp -R "$APP_BUNDLE" "$STAGING_DIR/${APP_NAME}.app"
+cp -R "$APP_BUNDLE" "$STAGING_DIR/${BUNDLE_NAME}.app"
 ln -s /Applications "$STAGING_DIR/Applications"
 
 cat > "$STAGING_DIR/LEIA-ME.txt" <<'EOF'
-WinMac VM — Virtualize Windows 11 ARM64 no Mac Apple Silicon
+WinMac VM — Virtualize Windows 11 ARM64 e Linux ARM64 no Mac Apple Silicon
 Autor: Professor Rafael Selvagio
 
-INSTALAÇÃO:
-1. Arraste "WindowsForMac.app" para a pasta "Applications" (Aplicativos).
+INSTALAÇÃO VIA HOMEBREW (RECOMENDADO):
+  brew install --cask --force professor-rafael-selvagio/winmac-vm/winmac-vm
+
+INSTALAÇÃO MANUAL PELO DMG:
+1. Arraste "WinMac VM.app" para a pasta "Applications" (Aplicativos).
 2. Instale o QEMU pelo Terminal (caso ainda não tenha):
    brew install qemu
-3. Abra "WindowsForMac" na pasta Aplicativos.
+3. Abra "WinMac VM.app" na pasta Aplicativos.
    (Na primeira vez, se o macOS avisar sobre desenvolvedor não verificado,
-   clique com o botão direito no app -> Abrir.)
+   vá em Ajustes do Sistema -> Privacidade e Segurança -> Abrir Mesmo Assim,
+   ou execute: xattr -cr "/Applications/WinMac VM.app")
 
 Documentação completa:
 https://professor-rafael-selvagio.github.io/winmac-vm/
@@ -48,7 +51,7 @@ EOF
 echo "==> Building compressed DMG at $DMG_PATH..."
 rm -f "$DMG_PATH"
 hdiutil create \
-    -volname "$DISPLAY_NAME" \
+    -volname "$BUNDLE_NAME" \
     -srcfolder "$STAGING_DIR" \
     -ov \
     -format UDZO \

@@ -7,6 +7,7 @@ public struct UnattendOptions: Sendable, Equatable {
     public var keyboardLayout: String
     public var runPostInstallScript: Bool
     public var mountSharedFolder: Bool
+    public var webDAVPort: Int
 
     public init(
         computerName: String = "WIN11-MAC",
@@ -14,7 +15,8 @@ public struct UnattendOptions: Sendable, Equatable {
         locale: String = "pt-BR",
         keyboardLayout: String = "0416:00000416",
         runPostInstallScript: Bool = true,
-        mountSharedFolder: Bool = true
+        mountSharedFolder: Bool = true,
+        webDAVPort: Int = 9843
     ) {
         self.computerName = computerName
         self.username = username
@@ -22,6 +24,7 @@ public struct UnattendOptions: Sendable, Equatable {
         self.keyboardLayout = keyboardLayout
         self.runPostInstallScript = runPostInstallScript
         self.mountSharedFolder = mountSharedFolder
+        self.webDAVPort = webDAVPort
     }
 }
 
@@ -151,7 +154,10 @@ public struct UnattendGenerator: Sendable {
         """
     }
 
-    public static func generatePostInstallScript(mountSharedFolder: Bool) -> String {
+    public static func generatePostInstallScript(
+        mountSharedFolder: Bool,
+        webDAVPort: Int = 9843
+    ) -> String {
         var lines: [String] = [
             "# WindowsForMac — Script de Provisionamento Automatico do Windows 11",
             "$ErrorActionPreference = 'Continue'",
@@ -164,21 +170,50 @@ public struct UnattendGenerator: Sendable {
             "}",
             "",
             "Write-Log '=== Inicio do provisionamento WindowsForMac ==='",
+            "",
+            "# 1. Instalar automaticamente drivers VirtIO ARM64 (Rede e Video)",
+            "Write-Log 'Procurando drivers VirtIO ARM64 (NetKVM e viogpudo) nos discos anexados...'",
+            "$virtioDriverDirs = @('NetKVM\\w11\\ARM64', 'viogpudo\\w11\\ARM64')",
+            "$driversInstalled = 0",
+            "foreach ($drive in (Get-PSDrive -PSProvider FileSystem)) {",
+            "    foreach ($relDir in $virtioDriverDirs) {",
+            "        $driverPath = Join-Path $drive.Root $relDir",
+            "        if (Test-Path $driverPath) {",
+            "            $infFiles = Get-ChildItem -Path $driverPath -Filter '*.inf' -ErrorAction SilentlyContinue",
+            "            foreach ($inf in $infFiles) {",
+            "                Write-Log \"Instalando driver VirtIO: $($inf.FullName)\"",
+            "                & pnputil /add-driver $inf.FullName /install *>> $LogPath",
+            "                $driversInstalled++",
+            "            }",
+            "        }",
+            "    }",
+            "}",
+            "if ($driversInstalled -gt 0) {",
+            "    Write-Log \"Drivers VirtIO ARM64 processados com sucesso ($driversInstalled arquivo(s) .inf).\"",
+            "} else {",
+            "    Write-Log 'Nenhum driver VirtIO ARM64 encontrado nos discos anexados.'",
+            "}",
         ]
 
         if mountSharedFolder {
             lines.append(contentsOf: [
                 "",
-                "# 1. Mapear pasta compartilhada do Mac como unidade Z:",
-                "Write-Log 'Mapeando pasta compartilhada do Mac (\\\\10.0.2.4\\qemu) na unidade Z:...'",
-                "& net use Z: \\\\10.0.2.4\\qemu /persistent:yes *>> $LogPath",
+                "# 2. Mapear pasta compartilhada do Mac como unidade Z: (WebDAV primeiro, fallback SMB)",
+                "Write-Log 'Mapeando pasta compartilhada do Mac via WebDAV (http://10.0.2.2:\(webDAVPort)) na unidade Z:...'",
+                "& net use Z: http://10.0.2.2:\(webDAVPort) /persistent:yes *>> $LogPath",
                 "if ($LASTEXITCODE -eq 0) {",
-                "    Write-Log 'Unidade Z: mapeada com sucesso.'",
+                "    Write-Log 'Unidade Z: mapeada com sucesso via WebDAV.'",
                 "} else {",
-                "    Write-Log \"Nao foi possivel mapear Z: agora (codigo $LASTEXITCODE). Tente novamente apos a rede estabilizar.\"",
+                "    Write-Log \"WebDAV retornou codigo $LASTEXITCODE. Tentando fallback SMB (\\\\10.0.2.4\\qemu)...\"",
+                "    & net use Z: \\\\10.0.2.4\\qemu /persistent:yes *>> $LogPath",
+                "    if ($LASTEXITCODE -eq 0) {",
+                "        Write-Log 'Unidade Z: mapeada com sucesso via SMB.'",
+                "    } else {",
+                "        Write-Log \"Nao foi possivel mapear Z: agora (codigo $LASTEXITCODE). Tente novamente apos a rede estabilizar.\"",
+                "    }",
                 "}",
                 "",
-                "# 2. Criar atalho na Area de Trabalho para a unidade Z:",
+                "# 3. Criar atalho na Area de Trabalho para a unidade Z:",
                 "try {",
                 "    $desktopPath = [Environment]::GetFolderPath('Desktop')",
                 "    $shortcutPath = Join-Path $desktopPath 'Arquivos do Mac (Z).lnk'",

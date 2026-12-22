@@ -34,6 +34,11 @@ struct VMDetailView: View {
         VStack(spacing: 0) {
             headerSection
 
+            if status == .running || status == .paused {
+                Divider()
+                liveMetricsAndShortcutsBar
+            }
+
             if !viewModel.environment.isReadyToRun {
                 environmentWarningBanner
             }
@@ -68,9 +73,11 @@ struct VMDetailView: View {
         }
         .onAppear {
             viewModel.refreshSnapshots(for: vm.id)
+            viewModel.refreshDiskUsage(for: vm.id)
         }
         .onChange(of: vm.id) { _, newID in
             viewModel.refreshSnapshots(for: newID)
+            viewModel.refreshDiskUsage(for: newID)
         }
     }
 
@@ -87,7 +94,7 @@ struct VMDetailView: View {
                     statusBadge
                 }
 
-                Text("Windows 11 ARM64 • \(vm.cpuCores) vCPUs • \(vm.memoryGB) GB RAM • Disco \(vm.diskSizeGB) GB")
+                Text("\(vm.guestOS.displayName) • \(vm.cpuCores) vCPUs • \(vm.memoryGB) GB RAM • Disco \(vm.diskSizeGB) GB")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -98,6 +105,68 @@ struct VMDetailView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 16)
+    }
+
+    private var liveMetricsAndShortcutsBar: some View {
+        HStack(spacing: 16) {
+            HStack(spacing: 12) {
+                if let metrics = viewModel.runtimeMetrics[vm.id] {
+                    Label(String(format: "CPU: %.1f%%", metrics.cpuPercent), systemImage: "cpu")
+                        .font(.caption)
+                        .fontWeight(.medium)
+                        .monospacedDigit()
+                    Label(String(format: "RAM: %.0f MB", metrics.memoryMB), systemImage: "memorychip")
+                        .font(.caption)
+                        .fontWeight(.medium)
+                        .monospacedDigit()
+                } else {
+                    Label("Coletando métricas em tempo real...", systemImage: "waveform.path.ecg")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Spacer()
+
+            HStack(spacing: 6) {
+                Text("Atalhos QMP:")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Button("Shift+F10") {
+                    viewModel.sendKeyShortcut(["shift", "f10"], label: "Shift+F10", to: vm.id)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Abrir Prompt de Comando durante o setup do Windows (Shift+F10)")
+
+                Button("Ctrl+Alt+Del") {
+                    viewModel.sendKeyShortcut(["ctrl", "alt", "delete"], label: "Ctrl+Alt+Del", to: vm.id)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Enviar Ctrl+Alt+Del para a VM")
+
+                Button("Win+R") {
+                    viewModel.sendKeyShortcut(["meta_l", "r"], label: "Win+R", to: vm.id)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Abrir caixa Executar (Win+R)")
+
+                Button {
+                    viewModel.pasteMacClipboard(to: vm.id)
+                } label: {
+                    Label("Colar do Mac", systemImage: "doc.on.clipboard")
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .help("Digitar o texto copiado no Mac dentro da VM (via QMP)")
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .background(Color.accentColor.opacity(0.06))
     }
 
     private var statusBadge: some View {
@@ -206,10 +275,30 @@ struct VMDetailView: View {
     // MARK: - Tab 1: Visão Geral
 
     private var overviewTab: some View {
-        ScrollView {
+        let diskUsage = viewModel.diskUsages[vm.id]
+        let isCompacting = viewModel.isCompactingDisk[vm.id] ?? false
+        let hasDisk = viewModel.diskExists(for: vm.id)
+
+        return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Recursos de Hardware")
-                    .font(.headline)
+                HStack {
+                    Text("Recursos de Hardware")
+                        .font(.headline)
+
+                    Spacer()
+
+                    HStack(spacing: 6) {
+                        Image(systemName: vm.guestOS.isWindows ? "window.ceiling" : "terminal")
+                            .font(.caption)
+                        Text(vm.guestOS.displayName)
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color.blue.opacity(0.12), in: Capsule())
+                    .foregroundStyle(.blue)
+                }
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 12)], spacing: 12) {
                     hardwareCard(
@@ -228,69 +317,211 @@ struct VMDetailView: View {
                         icon: "internaldrive",
                         title: "Disco Virtual",
                         value: "\(vm.diskSizeGB) GB",
-                        detail: viewModel.diskExists(for: vm.id) ? "QCOW2 pronto" : "Será criado ao iniciar"
+                        detail: diskUsage?.formattedSummary ?? (hasDisk ? "QCOW2 pronto" : "Será criado ao iniciar")
                     )
                     hardwareCard(
                         icon: "display",
-                        title: "Display",
-                        value: vm.displayMode == .cocoa ? "Cocoa Nativo" : "SPICE",
-                        detail: vm.enableRetinaScaling ? "Escala Retina ativa" : "Escala padrão"
+                        title: "Display / GPU",
+                        value: vm.gpuDevice.shortName,
+                        detail: vm.gpuDevice == .ramfb ? "Cocoa + zoom-to-fit" : "\(vm.displayResolution.width)×\(vm.displayResolution.height)"
                     )
-                    hardwareCard(
-                        icon: "lock.shield",
-                        title: "TPM 2.0",
-                        value: vm.enableTPM ? "Ativado" : "Desativado",
-                        detail: vm.enableTPM ? "Emulado via swtpm" : "Sem TPM"
-                    )
-                    hardwareCard(
-                        icon: "gearshape.2",
-                        title: "Provisionamento",
-                        value: vm.enableAutoProvisioning ? "Ativado" : "Manual",
-                        detail: vm.provisioningImagePath != nil ? "ISO de provisionamento anexada" : "Sem ISO automática"
-                    )
+                    if vm.guestOS.isWindows {
+                        hardwareCard(
+                            icon: "lock.shield",
+                            title: "TPM 2.0",
+                            value: vm.enableTPM ? "Ativado" : "Desativado",
+                            detail: vm.enableTPM ? "Emulado via swtpm" : "BypassTPMCheck ativo"
+                        )
+                        hardwareCard(
+                            icon: "gearshape.2",
+                            title: "Provisionamento",
+                            value: vm.enableAutoProvisioning ? "Ativado" : "Manual",
+                            detail: vm.provisioningImagePath != nil ? "ISO de provisionamento anexada" : "Sem ISO automática"
+                        )
+                    }
                 }
+
+                // Disk Usage & Compaction Card
+                HStack(spacing: 12) {
+                    Image(systemName: "internaldrive.fill")
+                        .font(.title3)
+                        .foregroundStyle(.blue)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Uso Real do Disco Virtual (QCOW2)")
+                            .font(.subheadline)
+                            .fontWeight(.medium)
+                        Text(diskUsage?.formattedSummary ?? (hasDisk ? "Clique em atualizar para calcular o tamanho real" : "Disco ainda não criado"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    if isCompacting {
+                        HStack(spacing: 6) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text("Compactando...")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    } else {
+                        Button {
+                            viewModel.refreshDiskUsage(for: vm.id)
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(!hasDisk)
+                        .help("Atualizar uso real do disco")
+
+                        Button {
+                            viewModel.compactDisk(for: vm.id)
+                        } label: {
+                            Label("Compactar Disco", systemImage: "arrow.down.right.and.arrow.up.left")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(isVMRunningOrActive || !hasDisk)
+                        .help(isVMRunningOrActive ? "Desligue a VM para compactar o disco." : "Recuperar espaço livre da imagem QCOW2")
+                    }
+                }
+                .padding(12)
+                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(Color.primary.opacity(0.06))
+                )
 
                 Divider()
 
-                Text("Mídias e Imagens ISO")
+                Text("Mídias, Imagens ISO e Ordem de Boot")
                     .font(.headline)
 
                 VStack(spacing: 12) {
+                    // Boot order toggle
+                    HStack(spacing: 12) {
+                        Image(systemName: "arrow.up.arrow.down.circle")
+                            .font(.title3)
+                            .foregroundStyle(.tint)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Ordem de Boot")
+                                .font(.subheadline)
+                                .fontWeight(.medium)
+                            Text(vm.bootFromISOFirst
+                                 ? "A VM tentará iniciar pela ISO anexada antes do disco virtual."
+                                 : "A VM iniciará diretamente pelo disco virtual instalado.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer()
+
+                        Toggle(
+                            "Dar boot pela ISO primeiro",
+                            isOn: Binding(
+                                get: { vm.bootFromISOFirst },
+                                set: { viewModel.setBootFromISOFirst($0, for: vm.id) }
+                            )
+                        )
+                        .toggleStyle(.switch)
+                        .disabled(isVMRunningOrActive)
+                    }
+                    .padding(12)
+                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .strokeBorder(Color.primary.opacity(0.06))
+                    )
+
                     isoRow(
-                        title: "ISO do Windows 11 ARM64",
+                        title: vm.guestOS.isWindows ? "ISO do Windows 11 ARM64" : "ISO do \(vm.guestOS.displayName)",
                         path: vm.windowsISOPath,
                         placeholder: "Nenhuma ISO selecionada (necessária na primeira instalação)",
+                        clearLabel: "Ejetar ISO",
                         onPick: {
-                            if let path = AppViewModel.pickISOFile(title: "Selecionar ISO do Windows 11 ARM64") {
+                            if let path = AppViewModel.pickISOFile(title: "Selecionar ISO do \(vm.guestOS.displayName)") {
                                 var updated = vm
                                 updated.windowsISOPath = path
                                 viewModel.updateVM(updated)
                             }
                         },
                         onClear: {
-                            var updated = vm
-                            updated.windowsISOPath = nil
-                            viewModel.updateVM(updated)
+                            viewModel.ejectWindowsISO(for: vm.id)
                         }
                     )
 
-                    isoRow(
-                        title: "ISO de Drivers VirtIO (Opcional)",
-                        path: vm.virtioISOPath,
-                        placeholder: "Nenhuma ISO VirtIO anexada",
-                        onPick: {
-                            if let path = AppViewModel.pickISOFile(title: "Selecionar ISO VirtIO") {
-                                var updated = vm
-                                updated.virtioISOPath = path
-                                viewModel.updateVM(updated)
+                    if vm.guestOS.isWindows {
+                        VStack(spacing: 8) {
+                            HStack(spacing: 12) {
+                                Image(systemName: "opticaldisc")
+                                    .font(.title3)
+                                    .foregroundStyle(vm.virtioISOPath != nil ? .blue : .secondary)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("ISO de Drivers VirtIO (Opcional)")
+                                        .font(.subheadline)
+                                        .fontWeight(.medium)
+                                    Text(vm.virtioISOPath ?? "Nenhuma ISO VirtIO anexada")
+                                        .font(.caption)
+                                        .foregroundStyle(vm.virtioISOPath != nil ? .primary : .secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+
+                                Spacer()
+
+                                Button {
+                                    viewModel.downloadVirtIOISO(attachTo: vm.id)
+                                } label: {
+                                    Label("Baixar VirtIO ISO", systemImage: "arrow.down.circle")
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(isVMRunningOrActive || viewModel.isDownloadingVirtIO)
+
+                                if vm.virtioISOPath != nil {
+                                    Button("Remover") {
+                                        var updated = vm
+                                        updated.virtioISOPath = nil
+                                        viewModel.updateVM(updated)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                    .disabled(isVMRunningOrActive)
+                                }
+
+                                Button(vm.virtioISOPath == nil ? "Selecionar..." : "Alterar...") {
+                                    if let path = AppViewModel.pickISOFile(title: "Selecionar ISO VirtIO") {
+                                        var updated = vm
+                                        updated.virtioISOPath = path
+                                        viewModel.updateVM(updated)
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(isVMRunningOrActive)
                             }
-                        },
-                        onClear: {
-                            var updated = vm
-                            updated.virtioISOPath = nil
-                            viewModel.updateVM(updated)
+
+                            if viewModel.isDownloadingVirtIO {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    ProgressView(value: viewModel.virtIODownloadProgress)
+                                    Text(viewModel.virtIODownloadStatusText)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
                         }
-                    )
+                        .padding(12)
+                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .strokeBorder(Color.primary.opacity(0.06))
+                        )
+                    }
 
                     if let provPath = vm.provisioningImagePath, !provPath.isEmpty {
                         HStack(spacing: 12) {
@@ -348,6 +579,7 @@ struct VMDetailView: View {
         title: String,
         path: String?,
         placeholder: String,
+        clearLabel: String = "Remover",
         onPick: @escaping () -> Void,
         onClear: @escaping () -> Void
     ) -> some View {
@@ -370,7 +602,7 @@ struct VMDetailView: View {
             Spacer()
 
             if path != nil {
-                Button("Remover") {
+                Button(clearLabel) {
                     onClear()
                 }
                 .buttonStyle(.bordered)
@@ -396,17 +628,70 @@ struct VMDetailView: View {
     // MARK: - Tab 2: Pastas Compartilhadas
 
     private var sharedFoldersTab: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        let webDAVURL = "http://10.0.2.2:\(vm.webDAVPort)"
+
+        return VStack(alignment: .leading, spacing: 16) {
+            // Built-in WebDAV server card
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    Image(systemName: "network")
+                        .font(.title2)
+                        .foregroundStyle(.green)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Servidor WebDAV Embutido (Sem Samba)")
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                        Text("Compartilha a primeira pasta diretamente no Windows Explorer ou via: net use Z: \(webDAVURL)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    Toggle(
+                        "Ativar WebDAV",
+                        isOn: Binding(
+                            get: { vm.enableWebDAVSharing },
+                            set: { viewModel.setWebDAVEnabled($0, for: vm.id) }
+                        )
+                    )
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .disabled(isVMRunningOrActive)
+                }
+
+                if vm.enableWebDAVSharing {
+                    HStack {
+                        Text(webDAVURL)
+                            .font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled)
+                        Spacer()
+                        Button {
+                            viewModel.copyToClipboard(webDAVURL)
+                        } label: {
+                            Label("Copiar URL WebDAV", systemImage: "doc.on.doc")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                    .padding(8)
+                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+            .padding(14)
+            .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+
             HStack(spacing: 12) {
                 Image(systemName: "folder.badge.gearshape")
                     .font(.title2)
                     .foregroundStyle(.blue)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Acesso aos arquivos compartilhados do macOS no Windows")
+                    Text("Acesso via SMB (Opcional)")
                         .font(.subheadline)
                         .fontWeight(.semibold)
-                    Text("A primeira pasta compartilhada fica disponível automaticamente no Windows via SMB em \\\\10.0.2.4\\qemu (ou mapeada como unidade Z: pelo provisionamento).")
+                    Text("Caso o Samba (smbd) esteja instalado no Mac, a primeira pasta também fica acessível em \\\\10.0.2.4\\qemu.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

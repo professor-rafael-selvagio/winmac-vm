@@ -66,17 +66,21 @@ public struct QEMUArgumentBuilder: Sendable {
             "-device", "usb-tablet",
         ])
 
+        let hasBootISO = !(config.windowsISOPath ?? "").isEmpty
+        let hdBootIndex = (config.bootFromISOFirst && hasBootISO) ? 2 : 1
+        let cdBootIndex = (config.bootFromISOFirst && hasBootISO) ? 1 : 2
+
         // Primary Disk (NVMe — native inbox driver in Windows 11 ARM64)
         args.append(contentsOf: [
             "-drive", "if=none,id=hd0,file=\(paths.diskURL.path),format=qcow2,cache=writethrough",
-            "-device", "nvme,drive=hd0,serial=wfm0,bootindex=1",
+            "-device", "nvme,drive=hd0,serial=wfm0,bootindex=\(hdBootIndex)",
         ])
 
-        // Optional Windows ISO (USB storage — native inbox driver in Windows 11 ARM64 Setup)
+        // Optional Windows/Guest ISO (USB storage — native inbox driver in Windows 11 ARM64 Setup)
         if let windowsISO = config.windowsISOPath, !windowsISO.isEmpty {
             args.append(contentsOf: [
                 "-drive", "if=none,id=cd0,media=cdrom,readonly=on,file=\(windowsISO)",
-                "-device", "usb-storage,drive=cd0,bootindex=2",
+                "-device", "usb-storage,drive=cd0,bootindex=\(cdBootIndex)",
             ])
         }
 
@@ -107,7 +111,7 @@ public struct QEMUArgumentBuilder: Sendable {
             ])
         }
 
-        // Network NAT (VirtIO) + SMB share for first shared folder when Samba (smbd) is installed
+        // Network NAT (VirtIO) + optional SMB share for first shared folder when Samba (smbd) is installed
         let validSharedFolders = config.sharedFolders.filter { !$0.hostPath.isEmpty }
         if let firstFolder = validSharedFolders.first, smbServerPath != nil {
             args.append(contentsOf: [
@@ -120,9 +124,13 @@ public struct QEMUArgumentBuilder: Sendable {
         }
         args.append(contentsOf: [
             "-device", "virtio-net-pci,netdev=net0",
-            "-netdev", "user,id=net1",
-            "-device", "usb-net,netdev=net1",
         ])
+        if config.guestOS.isWindows {
+            args.append(contentsOf: [
+                "-netdev", "user,id=net1",
+                "-device", "usb-net,netdev=net1",
+            ])
+        }
 
         // Shared Folders (VirtFS 9p)
         for (index, folder) in validSharedFolders.enumerated() {
@@ -134,18 +142,33 @@ public struct QEMUArgumentBuilder: Sendable {
             ])
         }
 
-        // Display & GPU (virtio-gpu-pci as primary display with EDK2 UEFI + viogpudo support)
-        args.append(contentsOf: [
-            "-device", "virtio-gpu-pci,xres=1440,yres=900",
-        ])
-
+        // Display & GPU
+        let res = config.displayResolution
         switch config.displayMode {
         case .cocoa:
-            args.append(contentsOf: [
-                "-display", "cocoa,show-cursor=on,zoom-to-fit=on",
-            ])
+            switch config.gpuDevice {
+            case .ramfb:
+                args.append(contentsOf: [
+                    "-device", "ramfb",
+                    "-display", "cocoa,show-cursor=on,zoom-to-fit=on",
+                ])
+            case .ramfbAndVirtioGPU:
+                args.append(contentsOf: [
+                    "-device", "ramfb",
+                    "-device", "virtio-gpu-pci,edid=on,xres=\(res.width),yres=\(res.height)",
+                    "-display", "cocoa,show-cursor=on",
+                ])
+            case .virtioGPU:
+                // Omit zoom-to-fit=on so Cocoa does not send arbitrary shrunk window dimensions (e.g. 1003x564)
+                // into virtio-gpu's EDID, preserving the exact xres x yres (e.g. 1440x900) on every boot.
+                args.append(contentsOf: [
+                    "-device", "virtio-gpu-pci,edid=on,xres=\(res.width),yres=\(res.height)",
+                    "-display", "cocoa,show-cursor=on",
+                ])
+            }
         case .spice:
             args.append(contentsOf: [
+                "-device", "virtio-gpu-pci,edid=on,xres=\(res.width),yres=\(res.height)",
                 "-spice", "port=5930,addr=127.0.0.1,disable-ticketing=on",
                 "-device", "virtio-serial-pci",
                 "-chardev", "spicevmc,id=vdagent,name=vdagent",

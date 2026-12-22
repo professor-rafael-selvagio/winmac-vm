@@ -96,6 +96,128 @@ public final class QMPClient: @unchecked Sendable {
         _ = try sendCommand("quit")
     }
 
+    public static func buildSendKeyCommand(keys: [String], holdTimeMs: Int = 100) -> String {
+        let clampedHold = max(0, holdTimeMs)
+        let keyEntries = keys.map { key -> String in
+            let escaped = key
+                .replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "\"", with: "\\\"")
+            return "{\"type\":\"qcode\",\"data\":\"\(escaped)\"}"
+        }.joined(separator: ",")
+        return "{\"execute\":\"send-key\",\"arguments\":{\"keys\":[\(keyEntries)],\"hold-time\":\(clampedHold)}}"
+    }
+
+    public func sendKeyCombination(_ keys: [String], holdTimeMs: Int = 100) throws {
+        guard !keys.isEmpty else { return }
+        let command = Self.buildSendKeyCommand(keys: keys, holdTimeMs: holdTimeMs)
+        _ = try sendCommand(command)
+    }
+
+    public func sendShiftF10() throws {
+        try sendKeyCombination(["shift", "f10"])
+    }
+
+    public func sendCtrlAltDelete() throws {
+        try sendKeyCombination(["ctrl", "alt", "delete"])
+    }
+
+    public func sendWinR() throws {
+        try sendKeyCombination(["meta_l", "r"])
+    }
+
+    public static func qcodes(for character: Character) -> [String]? {
+        switch character {
+        case "a"..."z":
+            return [String(character)]
+        case "A"..."Z":
+            return ["shift", String(character).lowercased()]
+        case "0"..."9":
+            return [String(character)]
+        case " ":
+            return ["spc"]
+        case "\n", "\r":
+            return ["ret"]
+        case "\t":
+            return ["tab"]
+        case "-":
+            return ["minus"]
+        case "_":
+            return ["shift", "minus"]
+        case "=":
+            return ["equal"]
+        case "+":
+            return ["shift", "equal"]
+        case "[":
+            return ["bracket_left"]
+        case "{":
+            return ["shift", "bracket_left"]
+        case "]":
+            return ["bracket_right"]
+        case "}":
+            return ["shift", "bracket_right"]
+        case ";":
+            return ["semicolon"]
+        case ":":
+            return ["shift", "semicolon"]
+        case "'":
+            return ["apostrophe"]
+        case "\"":
+            return ["shift", "apostrophe"]
+        case ",":
+            return ["comma"]
+        case "<":
+            return ["shift", "comma"]
+        case ".":
+            return ["dot"]
+        case ">":
+            return ["shift", "dot"]
+        case "/":
+            return ["slash"]
+        case "?":
+            return ["shift", "slash"]
+        case "\\":
+            return ["backslash"]
+        case "|":
+            return ["shift", "backslash"]
+        case "`":
+            return ["grave_accent"]
+        case "~":
+            return ["shift", "grave_accent"]
+        case "!":
+            return ["shift", "1"]
+        case "@":
+            return ["shift", "2"]
+        case "#":
+            return ["shift", "3"]
+        case "$":
+            return ["shift", "4"]
+        case "%":
+            return ["shift", "5"]
+        case "^":
+            return ["shift", "6"]
+        case "&":
+            return ["shift", "7"]
+        case "*":
+            return ["shift", "8"]
+        case "(":
+            return ["shift", "9"]
+        case ")":
+            return ["shift", "0"]
+        default:
+            return nil
+        }
+    }
+
+    public func typeText(_ text: String, keyDelayMs: UInt32 = 15) throws {
+        for char in text {
+            guard let keys = Self.qcodes(for: char) else { continue }
+            try sendKeyCombination(keys, holdTimeMs: 25)
+            if keyDelayMs > 0 {
+                usleep(keyDelayMs * 1000)
+            }
+        }
+    }
+
     // MARK: - Private Socket Helpers (must hold lock)
 
     private func connectLocked() throws {

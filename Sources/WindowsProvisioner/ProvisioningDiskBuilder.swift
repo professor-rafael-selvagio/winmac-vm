@@ -38,7 +38,8 @@ public struct ProvisioningDiskBuilder: Sendable {
 
         let xmlContent = UnattendGenerator.generateXML(options: options)
         let psScriptContent = UnattendGenerator.generatePostInstallScript(
-            mountSharedFolder: options.mountSharedFolder
+            mountSharedFolder: options.mountSharedFolder,
+            webDAVPort: options.webDAVPort
         )
         let readmeContent = Self.generateReadme(options: options)
 
@@ -106,7 +107,8 @@ public struct ProvisioningDiskBuilder: Sendable {
         1. Configura a instalacao do Windows 11 ARM64 sem exigir conta Microsoft (BypassNRO).
         2. Aplica configuracoes de compatibilidade de hardware (LabConfig) como seguranca adicional.
         3. No primeiro login, executa setup-windows.ps1 para:
-           - Mapear a pasta compartilhada do Mac (\\\\10.0.2.4\\qemu) como unidade Z:.
+           - Instalar automaticamente drivers VirtIO ARM64 (NetKVM e viogpudo) via pnputil.
+           - Mapear a pasta compartilhada do Mac via WebDAV (http://10.0.2.2:\(options.webDAVPort)) ou fallback SMB (\\\\10.0.2.4\\qemu) como unidade Z:.
            - Criar um atalho "Arquivos do Mac (Z)" na Area de Trabalho.
 
         Log de provisionamento:

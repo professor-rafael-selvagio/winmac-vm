@@ -75,7 +75,7 @@ struct HypervisorBridgeTests {
         #expect(containsPair(args, "-tpmdev", "emulator,id=tpm0,chardev=chrtpm"))
         #expect(containsPair(args, "-device", "tpm-tis-device,tpmdev=tpm0"))
 
-        #expect(containsPair(args, "-device", "virtio-gpu-pci,xres=1440,yres=900"))
+        #expect(containsPair(args, "-device", "ramfb"))
         #expect(containsPair(args, "-display", "cocoa,show-cursor=on,zoom-to-fit=on"))
 
         #expect(containsPair(args, "-device", "qemu-xhci"))
@@ -149,6 +149,7 @@ struct HypervisorBridgeTests {
         )
 
         #expect(!args.contains("cocoa,show-cursor=on,zoom-to-fit=on"))
+        #expect(containsPair(args, "-device", "virtio-gpu-pci,edid=on,xres=1440,yres=900"))
         #expect(containsPair(args, "-spice", "port=5930,addr=127.0.0.1,disable-ticketing=on"))
         #expect(containsPair(args, "-device", "virtio-serial-pci"))
         #expect(containsPair(args, "-chardev", "spicevmc,id=vdagent,name=vdagent"))
@@ -236,6 +237,118 @@ struct HypervisorBridgeTests {
 
         let copied = try Data(contentsOf: varsURL)
         #expect(copied == payload)
+    }
+
+    @Test("QMPClient builds valid send-key JSON for shift+f10 and ctrl+alt+delete")
+    func buildSendKeyCommandFormatsValidJSON() throws {
+        let shiftF10 = QMPClient.buildSendKeyCommand(keys: ["shift", "f10"], holdTimeMs: 100)
+        #expect(shiftF10 == "{\"execute\":\"send-key\",\"arguments\":{\"keys\":[{\"type\":\"qcode\",\"data\":\"shift\"},{\"type\":\"qcode\",\"data\":\"f10\"}],\"hold-time\":100}}")
+
+        let ctrlAltDel = QMPClient.buildSendKeyCommand(keys: ["ctrl", "alt", "delete"], holdTimeMs: 150)
+        let data = try #require(ctrlAltDel.data(using: .utf8))
+        let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(json["execute"] as? String == "send-key")
+
+        let args = try #require(json["arguments"] as? [String: Any])
+        #expect(args["hold-time"] as? Int == 150)
+
+        let keys = try #require(args["keys"] as? [[String: String]])
+        #expect(keys.count == 3)
+        #expect(keys[0] == ["type": "qcode", "data": "ctrl"])
+        #expect(keys[1] == ["type": "qcode", "data": "alt"])
+        #expect(keys[2] == ["type": "qcode", "data": "delete"])
+    }
+
+    @Test("DiskManager parses qemu-img info JSON output")
+    func parseDiskInfoJSONValidAndInvalid() throws {
+        let jsonOutput = """
+        {
+            "virtual-size": 68719476736,
+            "filename": "/tmp/vm/disk.qcow2",
+            "format": "qcow2",
+            "actual-size": 12884901888,
+            "dirty-flag": false
+        }
+        """
+
+        let usage = try DiskManager.parseDiskInfoJSON(jsonOutput)
+        #expect(usage.actualBytes == 12_884_901_888)
+        #expect(usage.virtualBytes == 68_719_476_736)
+
+        #expect(throws: DiskManagerError.self) {
+            _ = try DiskManager.parseDiskInfoJSON("not valid json")
+        }
+        #expect(throws: DiskManagerError.self) {
+            _ = try DiskManager.parseDiskInfoJSON("{\"format\":\"qcow2\"}")
+        }
+    }
+
+    @Test("QEMUArgumentBuilder honors bootFromISOFirst and omits usb-net for Linux guests")
+    func buildArgumentsBootFromISOFirstAndLinuxGuest() {
+        let config = VMConfig(
+            name: "Ubuntu ARM64",
+            guestOS: .ubuntu,
+            cpuCores: 4,
+            memoryGB: 4,
+            diskSizeGB: 32,
+            windowsISOPath: "/Users/test/ubuntu-24.04-arm64.iso",
+            bootFromISOFirst: true
+        )
+        let paths = makeDefaultPaths()
+
+        let args = QEMUArgumentBuilder.buildArguments(
+            config: config,
+            paths: paths,
+            smbServerPath: nil
+        )
+
+        #expect(containsPair(args, "-device", "usb-storage,drive=cd0,bootindex=1"))
+        #expect(containsPair(args, "-device", "nvme,drive=hd0,serial=wfm0,bootindex=2"))
+        #expect(containsPair(args, "-device", "virtio-net-pci,netdev=net0"))
+        #expect(!args.contains("usb-net,netdev=net1"))
+        #expect(!containsPair(args, "-netdev", "user,id=net1"))
+
+        var dualGPUConfig = VMConfig(name: "DualGPU", displayResolution: .fhd1920x1080, gpuDevice: .ramfbAndVirtioGPU)
+        let dualGPUArgs = QEMUArgumentBuilder.buildArguments(config: dualGPUConfig, paths: paths, smbServerPath: nil)
+        #expect(containsPair(dualGPUArgs, "-device", "ramfb"))
+        #expect(containsPair(dualGPUArgs, "-device", "virtio-gpu-pci,edid=on,xres=1920,yres=1080"))
+
+        dualGPUConfig.gpuDevice = .virtioGPU
+        let virtioOnlyArgs = QEMUArgumentBuilder.buildArguments(config: dualGPUConfig, paths: paths, smbServerPath: nil)
+        #expect(!virtioOnlyArgs.contains("ramfb"))
+        #expect(containsPair(virtioOnlyArgs, "-device", "virtio-gpu-pci,edid=on,xres=1920,yres=1080"))
+        #expect(containsPair(virtioOnlyArgs, "-display", "cocoa,show-cursor=on"))
+    }
+
+    @Test("WebDAVServer.buildPropfindXML lists files and subfolders and prevents traversal")
+    func webDAVBuildPropfindXML() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WebDAVTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let subDir = tempDir.appendingPathComponent("Docs Folder", isDirectory: true)
+        try FileManager.default.createDirectory(at: subDir, withIntermediateDirectories: true)
+
+        let fileURL = tempDir.appendingPathComponent("hello world.txt")
+        let content = Data("Hello WebDAV!".utf8)
+        try content.write(to: fileURL)
+
+        let depth1XML = try WebDAVServer.buildPropfindXML(for: tempDir, requestPath: "/", depth: 1)
+        #expect(depth1XML.contains("<D:multistatus xmlns:D=\"DAV:\">"))
+        #expect(depth1XML.contains("<D:href>/</D:href>"))
+        #expect(depth1XML.contains("<D:href>/Docs%20Folder/</D:href>"))
+        #expect(depth1XML.contains("<D:resourcetype><D:collection/></D:resourcetype>"))
+        #expect(depth1XML.contains("<D:href>/hello%20world.txt</D:href>"))
+        #expect(depth1XML.contains("<D:getcontentlength>\(content.count)</D:getcontentlength>"))
+        #expect(depth1XML.contains("<D:getlastmodified>"))
+
+        let depth0XML = try WebDAVServer.buildPropfindXML(for: tempDir, requestPath: "/", depth: 0)
+        #expect(depth0XML.contains("<D:href>/</D:href>"))
+        #expect(!depth0XML.contains("hello%20world.txt"))
+        #expect(!depth0XML.contains("Docs%20Folder"))
+
+        #expect(WebDAVServer.resolveLocalURL(requestPath: "/../etc/passwd", rootDirectory: tempDir) == nil)
+        #expect(WebDAVServer.resolveLocalURL(requestPath: "/Docs%20Folder", rootDirectory: tempDir)?.lastPathComponent == "Docs Folder")
     }
 
     private func containsPair(_ args: [String], _ flag: String, _ value: String) -> Bool {

@@ -20,44 +20,61 @@ public struct WindowsPreset: Sendable {
 
     public init() {}
 
-    public static func recommend(for env: EnvironmentStatus) -> WindowsRecommendation {
+    public static func recommend(
+        for env: EnvironmentStatus,
+        guestOS: VMGuestOS = .windows11
+    ) -> WindowsRecommendation {
         let cpuCores = max(2, min(6, env.hostCPUCores / 2))
         var warnings: [String] = []
 
         if !env.isAppleSilicon {
             warnings.append(
-                "Este Mac não usa Apple Silicon (ARM64). O desempenho de virtualização do Windows 11 ARM64 pode ser limitado."
+                "Este Mac não usa Apple Silicon (ARM64). O desempenho de virtualização do \(guestOS.displayName) pode ser limitado."
             )
         }
 
         let memoryGB: Int
-        if env.hostMemoryGB <= 8 {
-            memoryGB = 4
-            warnings.append(
-                "Seu Mac possui \(env.hostMemoryGB) GB de RAM. A VM será configurada com 4 GB de RAM — suficiente para Windows 11 em uso geral e produtividade. Recomenda-se fechar aplicativos pesados no macOS durante o uso."
-            )
-        } else if env.hostMemoryGB < 24 {
-            memoryGB = 8
+        if guestOS.isWindows {
+            if env.hostMemoryGB <= 8 {
+                memoryGB = 4
+                warnings.append(
+                    "Seu Mac possui \(env.hostMemoryGB) GB de RAM. A VM será configurada com 4 GB de RAM — suficiente para Windows 11 em uso geral e produtividade. Recomenda-se fechar aplicativos pesados no macOS durante o uso."
+                )
+            } else if env.hostMemoryGB < 24 {
+                memoryGB = 8
+            } else {
+                memoryGB = 12
+            }
         } else {
-            memoryGB = 12
+            if env.hostMemoryGB <= 8 {
+                memoryGB = 2
+            } else if env.hostMemoryGB < 24 {
+                memoryGB = 4
+            } else {
+                memoryGB = 8
+            }
         }
 
         return WindowsRecommendation(
             cpuCores: cpuCores,
             memoryGB: memoryGB,
-            diskSizeGB: defaultDiskSizeGB,
+            diskSizeGB: guestOS.defaultDiskSizeGB,
             warnings: warnings
         )
     }
 
     public static func makeConfig(
-        name: String = "Windows 11 ARM64",
+        name: String? = nil,
+        guestOS: VMGuestOS = .windows11,
         env: EnvironmentStatus,
         windowsISOPath: String? = nil,
         virtioISOPath: String? = nil,
         sharedFolderPath: String? = nil
     ) -> VMConfig {
-        let recommendation = recommend(for: env)
+        let recommendation = recommend(for: env, guestOS: guestOS)
+
+        let trimmedName = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let resolvedName = trimmedName.isEmpty ? guestOS.displayName : trimmedName
 
         var sharedFolders: [SharedFolder] = []
         if let path = sharedFolderPath, !path.isEmpty {
@@ -71,20 +88,32 @@ public struct WindowsPreset: Sendable {
             )
         }
 
+        let resolvedVirtIOISOPath: String?
+        if let virtioISOPath {
+            resolvedVirtIOISOPath = virtioISOPath
+        } else if guestOS.isWindows {
+            resolvedVirtIOISOPath = VirtIODownloader.existingDownloadedISOPath()
+        } else {
+            resolvedVirtIOISOPath = nil
+        }
+
         return VMConfig(
-            name: name,
+            name: resolvedName,
+            guestOS: guestOS,
             cpuCores: recommendation.cpuCores,
             memoryGB: recommendation.memoryGB,
             diskSizeGB: recommendation.diskSizeGB,
             windowsISOPath: windowsISOPath,
-            virtioISOPath: virtioISOPath,
+            virtioISOPath: resolvedVirtIOISOPath,
             provisioningImagePath: nil,
             sharedFolders: sharedFolders,
             displayMode: .cocoa,
             enableAudio: true,
             enableTPM: false,
-            enableAutoProvisioning: true,
-            enableRetinaScaling: true
+            enableAutoProvisioning: guestOS.isWindows,
+            enableRetinaScaling: true,
+            bootFromISOFirst: windowsISOPath != nil,
+            enableWebDAVSharing: sharedFolderPath != nil
         )
     }
 }

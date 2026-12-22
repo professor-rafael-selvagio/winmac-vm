@@ -100,7 +100,43 @@ struct EnvironmentSetupView: View {
 
                     GroupBox("Instalação via Homebrew") {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("Execute o comando abaixo no Terminal para instalar o QEMU e o emulador TPM 2.0:")
+                            if env.qemuSystemPath == nil || env.qemuImgPath == nil {
+                                HStack(spacing: 12) {
+                                    Button {
+                                        viewModel.installQEMUViaBrew()
+                                    } label: {
+                                        Label(
+                                            viewModel.isInstallingQEMU ? "Instalando QEMU..." : "Instalar QEMU via Homebrew",
+                                            systemImage: "arrow.down.app"
+                                        )
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(viewModel.isInstallingQEMU)
+
+                                    if viewModel.isInstallingQEMU {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                    }
+                                }
+                            }
+
+                            if !viewModel.brewInstallLogs.isEmpty {
+                                ScrollView {
+                                    Text(viewModel.brewInstallLogs)
+                                        .font(.system(.caption, design: .monospaced))
+                                        .textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(8)
+                                }
+                                .frame(height: 140)
+                                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .strokeBorder(Color.primary.opacity(0.08))
+                                )
+                            }
+
+                            Text("Ou execute o comando abaixo no Terminal para instalar o QEMU e o emulador TPM 2.0:")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
 

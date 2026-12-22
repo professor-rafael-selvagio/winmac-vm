@@ -8,6 +8,7 @@ struct CreateVMWizardView: View {
 
     @MainActor
     private final class FormState: ObservableObject {
+        @Published var guestOS: VMGuestOS = .windows11
         @Published var name: String = "Windows 11 ARM64"
         @Published var cpuCores: Int = 4
         @Published var memoryGB: Int = 4
@@ -16,7 +17,7 @@ struct CreateVMWizardView: View {
         @Published var virtioISOPath: String = ""
         @Published var sharedFolderPath: String = ""
         @Published var generateProvisioningISO: Bool = true
-        @Published var enableTPM: Bool = true
+        @Published var enableTPM: Bool = false
         @Published var warnings: [String] = []
     }
 
@@ -35,7 +36,7 @@ struct CreateVMWizardView: View {
             // Header
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Nova Máquina Virtual — Preset Windows 11 ARM64 (Recomendado)")
+                    Text("Nova Máquina Virtual — \(form.guestOS.displayName)")
                         .font(.title3)
                         .fontWeight(.bold)
                     Text("Configuração otimizada automaticamente para este Mac (\(viewModel.environment.hostCPUCores) núcleos, \(viewModel.environment.hostMemoryGB) GB RAM).")
@@ -69,9 +70,16 @@ struct CreateVMWizardView: View {
                         .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                     }
 
-                    // Identity
-                    GroupBox("Identificação") {
-                        VStack(alignment: .leading, spacing: 8) {
+                    // Identity & Guest OS
+                    GroupBox("Sistema Operacional e Identificação") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Picker("Sistema Operacional", selection: $form.guestOS) {
+                                ForEach(VMGuestOS.allCases) { os in
+                                    Text(os.displayName).tag(os)
+                                }
+                            }
+                            .pickerStyle(.menu)
+
                             TextField("Nome da VM", text: $form.name)
                                 .textFieldStyle(.roundedBorder)
                         }
@@ -101,7 +109,7 @@ struct CreateVMWizardView: View {
                                         get: { Double(form.memoryGB) },
                                         set: { form.memoryGB = Int($0.rounded()) }
                                     ),
-                                    in: 4...Double(maxMemoryGB),
+                                    in: 2...Double(maxMemoryGB),
                                     step: 1
                                 )
                             }
@@ -119,12 +127,14 @@ struct CreateVMWizardView: View {
                                         get: { Double(form.diskSizeGB) },
                                         set: { form.diskSizeGB = Int($0.rounded()) }
                                     ),
-                                    in: 40...256,
+                                    in: 16...256,
                                     step: 8
                                 )
                             }
 
-                            Toggle("Habilitar TPM 2.0 (swtpm — exigido pelo Windows 11)", isOn: $form.enableTPM)
+                            if form.guestOS.isWindows {
+                                Toggle("Habilitar TPM 2.0 (swtpm — opcional com BypassTPMCheck)", isOn: $form.enableTPM)
+                            }
                         }
                         .padding(8)
                     }
@@ -133,31 +143,59 @@ struct CreateVMWizardView: View {
                     GroupBox("Mídias e Pasta Compartilhada") {
                         VStack(spacing: 12) {
                             pickerRow(
-                                label: "ISO do Windows 11 ARM64",
+                                label: "ISO do \(form.guestOS.displayName)",
                                 path: $form.windowsISOPath,
-                                placeholder: "Selecione o arquivo .iso do Windows 11 ARM64",
+                                placeholder: "Selecione o arquivo .iso do \(form.guestOS.displayName)",
                                 buttonTitle: "Escolher ISO..."
                             ) {
-                                if let path = AppViewModel.pickISOFile(title: "Selecionar ISO do Windows 11 ARM64") {
+                                if let path = AppViewModel.pickISOFile(title: "Selecionar ISO do \(form.guestOS.displayName)") {
                                     form.windowsISOPath = path
                                 }
                             }
 
-                            pickerRow(
-                                label: "ISO VirtIO (Opcional)",
-                                path: $form.virtioISOPath,
-                                placeholder: "Opcional — drivers de rede/armazenamento VirtIO",
-                                buttonTitle: "Escolher ISO..."
-                            ) {
-                                if let path = AppViewModel.pickISOFile(title: "Selecionar ISO VirtIO") {
-                                    form.virtioISOPath = path
+                            if form.guestOS.isWindows {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    pickerRow(
+                                        label: "ISO VirtIO (Drivers de Rede e Vídeo ARM64)",
+                                        path: $form.virtioISOPath,
+                                        placeholder: "Opcional — drivers VirtIO para Windows 11 ARM64",
+                                        buttonTitle: "Escolher ISO..."
+                                    ) {
+                                        if let path = AppViewModel.pickISOFile(title: "Selecionar ISO VirtIO") {
+                                            form.virtioISOPath = path
+                                        }
+                                    }
+
+                                    HStack(spacing: 10) {
+                                        Button {
+                                            viewModel.downloadVirtIOISO { savedPath in
+                                                form.virtioISOPath = savedPath
+                                            }
+                                        } label: {
+                                            Label("Baixar VirtIO ISO automaticamente", systemImage: "arrow.down.circle")
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+                                        .disabled(viewModel.isDownloadingVirtIO)
+
+                                        if viewModel.isDownloadingVirtIO {
+                                            ProgressView(value: viewModel.virtIODownloadProgress)
+                                                .frame(maxWidth: 160)
+                                        }
+                                    }
+
+                                    if !viewModel.virtIODownloadStatusText.isEmpty && (viewModel.isDownloadingVirtIO || !form.virtioISOPath.isEmpty) {
+                                        Text(viewModel.virtIODownloadStatusText)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                             }
 
                             pickerRow(
                                 label: "Pasta Compartilhada do Mac (Opcional)",
                                 path: $form.sharedFolderPath,
-                                placeholder: "Ex.: ~/Documents (para acessar arquivos compartilhados do macOS no Windows)",
+                                placeholder: "Ex.: ~/Documents (compartilhada via WebDAV / SMB)",
                                 buttonTitle: "Escolher Pasta..."
                             ) {
                                 if let path = AppViewModel.pickFolder(title: "Selecionar pasta do macOS") {
@@ -168,18 +206,20 @@ struct CreateVMWizardView: View {
                         .padding(8)
                     }
 
-                    // Provisioning
-                    GroupBox("Provisionamento Automático") {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Toggle(
-                                "Gerar disco de provisionamento automático (Bypass conta Microsoft + mapear pasta compartilhada)",
-                                isOn: $form.generateProvisioningISO
-                            )
-                            Text("Cria uma imagem ISO com autounattend.xml (pt-BR, conta local sem conta Microsoft) e script PowerShell para configurar o ambiente e mapear a unidade Z:.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                    // Provisioning (Windows only)
+                    if form.guestOS.isWindows {
+                        GroupBox("Provisionamento Automático") {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Toggle(
+                                    "Gerar disco de provisionamento automático (Bypass conta Microsoft + mapear pasta compartilhada)",
+                                    isOn: $form.generateProvisioningISO
+                                )
+                                Text("Cria uma imagem ISO com autounattend.xml (pt-BR, conta local sem conta Microsoft) e script PowerShell para configurar drivers VirtIO e mapear a unidade Z:.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(8)
                         }
-                        .padding(8)
                     }
                 }
                 .padding(20)
@@ -190,7 +230,7 @@ struct CreateVMWizardView: View {
             // Footer buttons
             HStack {
                 Button("Restaurar Preset Recomendado") {
-                    applyWindowsPreset()
+                    applyPreset(for: form.guestOS, updateName: true)
                 }
                 .buttonStyle(.bordered)
 
@@ -210,9 +250,12 @@ struct CreateVMWizardView: View {
             }
             .padding(16)
         }
-        .frame(width: 620, height: 640)
+        .frame(width: 640, height: 680)
         .onAppear {
-            applyWindowsPreset()
+            applyPreset(for: form.guestOS, updateName: true)
+        }
+        .onChange(of: form.guestOS) { _, newOS in
+            applyPreset(for: newOS, updateName: true)
         }
     }
 
@@ -236,14 +279,25 @@ struct CreateVMWizardView: View {
         }
     }
 
-    private func applyWindowsPreset() {
-        let recommendation = WindowsPreset.recommend(for: viewModel.environment)
+    private func applyPreset(for guestOS: VMGuestOS, updateName: Bool) {
+        let recommendation = WindowsPreset.recommend(for: viewModel.environment, guestOS: guestOS)
+        if updateName {
+            form.name = guestOS.displayName
+        }
         form.cpuCores = recommendation.cpuCores
         form.memoryGB = recommendation.memoryGB
         form.diskSizeGB = recommendation.diskSizeGB
         form.warnings = recommendation.warnings
-        form.enableTPM = true
-        form.generateProvisioningISO = true
+        form.enableTPM = false
+        form.generateProvisioningISO = guestOS.isWindows
+
+        if guestOS.isWindows {
+            if form.virtioISOPath.isEmpty, let existingVirtIO = VirtIODownloader.existingDownloadedISOPath() {
+                form.virtioISOPath = existingVirtIO
+            }
+        } else {
+            form.virtioISOPath = ""
+        }
 
         if form.sharedFolderPath.isEmpty {
             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
@@ -256,21 +310,23 @@ struct CreateVMWizardView: View {
         let trimmedWinISO = form.windowsISOPath.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedVirtIO = form.virtioISOPath.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedShared = form.sharedFolderPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shouldProvision = form.guestOS.isWindows && form.generateProvisioningISO
 
         var config = WindowsPreset.makeConfig(
-            name: trimmedName.isEmpty ? "Windows 11 ARM64" : trimmedName,
+            name: trimmedName.isEmpty ? form.guestOS.displayName : trimmedName,
+            guestOS: form.guestOS,
             env: viewModel.environment,
             windowsISOPath: trimmedWinISO.isEmpty ? nil : trimmedWinISO,
-            virtioISOPath: trimmedVirtIO.isEmpty ? nil : trimmedVirtIO,
+            virtioISOPath: (form.guestOS.isWindows && !trimmedVirtIO.isEmpty) ? trimmedVirtIO : nil,
             sharedFolderPath: trimmedShared.isEmpty ? nil : trimmedShared
         )
         config.cpuCores = form.cpuCores
         config.memoryGB = form.memoryGB
         config.diskSizeGB = form.diskSizeGB
-        config.enableTPM = form.enableTPM
-        config.enableAutoProvisioning = form.generateProvisioningISO
+        config.enableTPM = form.guestOS.isWindows ? form.enableTPM : false
+        config.enableAutoProvisioning = shouldProvision
 
-        viewModel.createVM(config, generateProvisioningISO: form.generateProvisioningISO)
+        viewModel.createVM(config, generateProvisioningISO: shouldProvision)
         dismiss()
     }
 }

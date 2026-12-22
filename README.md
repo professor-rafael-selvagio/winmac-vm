@@ -2,14 +2,27 @@
   <img src="docs/assets/logo.png" alt="WinMac VM Logo" width="128" style="border-radius: 26px;" />
 </p>
 
-# WinMac VM — Windows 11 no Mac Apple Silicon
+# WinMac VM — Windows 11 e Linux ARM64 no Mac Apple Silicon
+
+[![CI & Release](https://github.com/professor-rafael-selvagio/winmac-vm/actions/workflows/ci-release.yml/badge.svg)](https://github.com/professor-rafael-selvagio/winmac-vm/actions/workflows/ci-release.yml)
 
 **Autor:** Professor Rafael Selvagio  
 **Repositório:** [professor-rafael-selvagio/winmac-vm](https://github.com/professor-rafael-selvagio/winmac-vm)  
 **Página do Projeto:** https://professor-rafael-selvagio.github.io/winmac-vm/  
-**Instalador macOS (Apple Silicon):** [Baixar WinMacVM-1.0.0-arm64.dmg](https://github.com/professor-rafael-selvagio/winmac-vm/releases/download/v1.0.0/WinMacVM-1.0.0-arm64.dmg)
+**Instalador macOS (Apple Silicon):** [Baixar WinMacVM-1.1.0-arm64.dmg](https://github.com/professor-rafael-selvagio/winmac-vm/releases/download/v1.1.0/WinMacVM-1.1.0-arm64.dmg)
 
-O **WinMac VM** é um aplicativo nativo para macOS (Apple Silicon) desenvolvido em **Swift e SwiftUI** para criar, gerenciar e executar máquinas virtuais **Windows 11 ARM64** com aceleração por hardware nativa da Apple (**Hypervisor Framework / HVF**) via **QEMU**, oferecendo disco NVMe, gráficos VirtIO-GPU redimensionáveis, provisionamento automático, snapshots QCOW2 e compartilhamento de pastas entre macOS e Windows.
+O **WinMac VM** é um aplicativo nativo para macOS (Apple Silicon) desenvolvido em **Swift e SwiftUI** para criar, gerenciar e executar máquinas virtuais **Windows 11 ARM64** e **Linux ARM64** (Ubuntu, Debian, Fedora) com aceleração por hardware nativa da Apple (**Hypervisor Framework / HVF**) via **QEMU**, oferecendo disco NVMe, gráficos VirtIO-GPU redimensionáveis, provisionamento automático, servidor WebDAV embutido para pastas compartilhadas, snapshots e compactação de disco QCOW2.
+
+---
+
+## Novidades da v1.1
+
+- **Download automático dos drivers VirtIO + instalação automática via `pnputil`**: baixe a ISO `virtio-win.iso` diretamente pelo app e automatize a instalação dos drivers ARM64 no Windows 11.
+- **Servidor WebDAV embutido em Swift para pastas compartilhadas**: compartilhe pastas entre o macOS e a VM sem precisar configurar Samba!
+- **Atalhos rápidos de teclado QMP**: envie combinações como `Shift+F10`, `Ctrl+Alt+Del` e `Win+R` com um clique diretamente pela interface.
+- **Monitoramento de CPU/RAM em tempo real + Compactação de disco QCOW2**: acompanhe o consumo de recursos da VM ao vivo e recupere espaço em disco compactando imagens `.qcow2`.
+- **Presets para Windows 11 ARM64 e Linux ARM64**: perfis prontos otimizados para **Windows 11 ARM64**, **Ubuntu**, **Debian** e **Fedora**.
+- **Bundle unificado `WinMac VM.app` + CI/CD automático no GitHub Actions (`macos-15`)**: empacotamento padronizado em `WinMac VM.app` com testes automatizados e publicação de releases DMG + SHA-256.
 
 ---
 
@@ -21,12 +34,13 @@ O projeto foi estruturado de forma modular em SwiftPM com quatro módulos princi
 - **`HypervisorBridge`**: integração completa com o motor de virtualização:
   - **QEMU (`qemu-system-aarch64`) + Apple Silicon HVF (`-accel hvf`)** para execução nativa de CPU ARM64 sem emulação lenta.
   - **Firmware UEFI EDK2** com armazenamento de variáveis NVRAM.
-  - **Disco NVMe** sobre imagem virtual **QCOW2** com suporte nativo a **Snapshots QCOW2** (criar, restaurar e remover pontos de restauração).
-  - **Rede VirtIO (`virtio-net`) + Rede USB** para conectividade imediata durante e após a instalação do Windows.
+  - **Disco NVMe** sobre imagem virtual **QCOW2** com suporte nativo a **Snapshots QCOW2** (criar, restaurar e remover pontos de restauração) e **compactação de disco**.
+  - **Rede VirtIO (`virtio-net`) + Rede USB** para conectividade imediata durante e após a instalação do sistema operacional.
   - **Vídeo VirtIO-GPU** com janela Cocoa redimensionável (`zoom-to-fit=on`) para adaptação fluida à tela do Mac.
-  - **Pastas Compartilhadas** (macOS ↔ Windows) e controle de ciclo de vida via **QMP (QEMU Machine Protocol)**.
-- **`WindowsProvisioner`**: presets inteligentes de alocação de recursos (`WindowsPreset`), geração de **`autounattend.xml`** para provisionamento automático do Windows 11 ARM64 e criação de disco auxiliar via `hdiutil`.
-- **`WindowsForMacApp`**: interface nativa em **SwiftUI** com barra lateral de VMs, assistente de criação passo a passo, controles de energia (Iniciar, Pausar, Desligar, Parar), gerenciamento de snapshots, logs em tempo real e diagnóstico do ambiente.
+  - **Servidor WebDAV embutido em Swift** para compartilhamento de pastas (macOS ↔ VM) sem necessidade de Samba.
+  - **Controle de ciclo de vida e atalhos de teclado via QMP (QEMU Machine Protocol)** (`Shift+F10`, `Ctrl+Alt+Del`, `Win+R`).
+- **`WindowsProvisioner`**: presets inteligentes de alocação de recursos para **Windows 11 ARM64** e **Linux ARM64** (Ubuntu, Debian, Fedora), download automático de drivers VirtIO, geração de **`autounattend.xml`** (com instalação automática via `pnputil`) e criação de disco auxiliar via `hdiutil`.
+- **`WindowsForMacApp`**: interface nativa em **SwiftUI** (`WinMac VM.app`) com barra lateral de VMs, assistente de criação passo a passo, controles de energia (Iniciar, Pausar, Desligar, Parar), atalhos rápidos QMP, monitoramento de CPU/RAM em tempo real, gerenciamento de snapshots/compactação, logs em tempo real e diagnóstico do ambiente.
 
 ---
 
@@ -45,10 +59,11 @@ O projeto foi estruturado de forma modular em SwiftPM com quatro módulos princi
    ```bash
    brew install swtpm
    ```
-4. **ISO oficial do Windows 11 ARM64**:
-   - Baixe a imagem oficial de instalação do Windows 11 para arquitetura ARM64 no site da Microsoft.
-5. **ISO de drivers VirtIO (`virtio-win.iso`) — recomendada**:
-   - Necessária para instalar os drivers ARM64 de placa de rede VirtIO e placa de vídeo VirtIO-GPU dentro do Windows 11.
+4. **ISO do sistema operacional ARM64**:
+   - **Windows 11 ARM64**: imagem oficial de instalação no site da Microsoft.
+   - **Linux ARM64**: imagens oficiais ARM64 de **Ubuntu**, **Debian** ou **Fedora**.
+5. **ISO de drivers VirtIO (`virtio-win.iso`) — para Windows 11**:
+   - Pode ser baixada automaticamente pelo próprio **WinMac VM** e instalada automaticamente via `pnputil`.
 
 ---
 
@@ -62,12 +77,12 @@ brew install --cask --force professor-rafael-selvagio/winmac-vm/winmac-vm
 
 ### Opção 2 — Instalador `.dmg` direto
 
-1. Baixe [WinMacVM-1.0.0-arm64.dmg](https://github.com/professor-rafael-selvagio/winmac-vm/releases/download/v1.0.0/WinMacVM-1.0.0-arm64.dmg) e arraste `WindowsForMac.app` para a pasta **Aplicativos**.
+1. Baixe [WinMacVM-1.1.0-arm64.dmg](https://github.com/professor-rafael-selvagio/winmac-vm/releases/download/v1.1.0/WinMacVM-1.1.0-arm64.dmg) e arraste `WinMac VM.app` para a pasta **Aplicativos**.
 2. Como este é um projeto open-source sem notarização paga Apple Developer, na primeira abertura o macOS pode exibir o alerta do Gatekeeper. Para liberar uma única vez:
    - Vá em **Ajustes do Sistema → Privacidade e Segurança → Abrir Mesmo Assim**, **ou**
    - Execute no Terminal:
      ```bash
-     xattr -cr /Applications/WindowsForMac.app
+     xattr -cr "/Applications/WinMac VM.app"
      ```
 
 ---
@@ -82,70 +97,71 @@ A partir da raiz do repositório, execute o script de build para compilar e empa
 
 O script executa automaticamente:
 1. Compilação em modo release (`swift build -c release`).
-2. Montagem do bundle `dist/WindowsForMac.app` com `Info.plist`.
+2. Montagem do bundle unificado `dist/WinMac VM.app` com `Info.plist` e ícone `AppIcon.icns`.
 3. Assinatura local (`ad-hoc`) com o entitlement `com.apple.security.hypervisor` habilitado.
 4. Validação da assinatura e dos entitlements aplicados.
 
 Para abrir o aplicativo:
 
 ```bash
-open dist/WindowsForMac.app
+open "dist/WinMac VM.app"
+```
+
+Para gerar o instalador `.dmg` e o checksum `.sha256`:
+
+```bash
+./Scripts/build-dmg.sh
 ```
 
 ---
 
-## Passo a passo: Criando e configurando sua VM Windows 11
+## Passo a passo: Criando e configurando sua VM
 
 ### 1. Criar a máquina virtual no Assistente
-1. Abra o **WinMac VM** (`open dist/WindowsForMac.app`).
+1. Abra o **WinMac VM** (`open "dist/WinMac VM.app"`).
 2. Clique em **Nova VM** para abrir o assistente de criação.
-3. Escolha o preset de recursos (`WindowsPreset`) adequado ao seu Mac (CPU, RAM e tamanho do disco NVMe QCOW2).
-4. Selecione a **ISO oficial do Windows 11 ARM64**.
-5. *(Recomendado)* Anexe a **ISO de drivers VirtIO (`virtio-win.iso`)**.
-6. *(Opcional)* Selecione uma pasta do seu Mac para compartilhar com o Windows e habilite o provisionamento automático (`autounattend.xml`).
+3. Escolha o preset de sistema operacional (**Windows 11 ARM64** ou **Linux ARM64** — Ubuntu, Debian, Fedora) e ajuste CPU, RAM e tamanho do disco NVMe QCOW2.
+4. Selecione a **ISO ARM64** do sistema desejado.
+5. *(Para Windows 11)* Utilize o **download automático da ISO VirtIO (`virtio-win.iso`)** e habilite o provisionamento automático (`autounattend.xml` com instalação via `pnputil`).
+6. *(Opcional)* Selecione uma pasta do seu Mac para compartilhar via **servidor WebDAV embutido em Swift**.
 7. Conclua o assistente e clique em **Iniciar**.
 
-### 2. Instalar o Windows 11 ARM64
+### 2. Instalar o sistema operacional
 1. Na tela de boot UEFI, pressione qualquer tecla quando aparecer `Press any key to boot from CD or DVD...`.
-2. Como o disco principal utiliza o controlador **NVMe**, o instalador do Windows 11 reconhece o disco virtual diretamente sem exigir drivers de armazenamento extras.
-3. Conclua a instalação e aguarde o primeiro carregamento da área de trabalho.
+2. Como o disco principal utiliza o controlador **NVMe**, o instalador reconhece o disco virtual diretamente sem exigir drivers de armazenamento extras.
+3. Se precisar abrir o Prompt de Comando durante a instalação do Windows, use o botão de atalho rápido QMP **`Shift+F10`** na barra da VM (além de **`Ctrl+Alt+Del`** e **`Win+R`**).
 
-### 3. Instalar os drivers VirtIO ARM64 com `pnputil`
-Para habilitar aceleração de vídeo **VirtIO-GPU** (resolução dinâmica e janela redimensionável com `zoom-to-fit=on`) e **Rede VirtIO**, instale os drivers ARM64 da ISO `virtio-win.iso` anexada:
+### 3. Drivers VirtIO ARM64 (`pnputil`)
+Com o provisionamento automático ativado, os drivers VirtIO ARM64 são instalados automaticamente via `pnputil`. Caso prefira instalar manualmente no Windows 11:
 
-1. No Windows 11, abra o **Prompt de Comando** ou **PowerShell** como **Administrador**.
-2. Identifique a letra da unidade da ISO VirtIO (geralmente `D:` ou `E:`) e execute o `pnputil` para instalar os drivers ARM64:
-   ```cmd
-   pnputil /add-driver E:\NetKVM\w11\ARM64\*.inf /install
-   pnputil /add-driver E:\viogpudo\w11\ARM64\*.inf /install
-   ```
-   Ou, para varrer e instalar todos os drivers compatíveis da ISO de uma só vez:
+1. Abra o **Prompt de Comando** ou **PowerShell** como **Administrador**.
+2. Identifique a letra da unidade da ISO VirtIO (geralmente `D:` ou `E:`) e execute:
    ```cmd
    pnputil /add-driver E:\*.inf /subdirs /install
    ```
-3. Reinicie o Windows 11. Após reiniciar, o sistema usará a placa de rede VirtIO e o driver gráfico VirtIO-GPU com ajuste automático de janela.
+3. Reinicie o Windows 11 para ativar a placa de rede VirtIO e o driver gráfico **VirtIO-GPU** com janela redimensionável (`zoom-to-fit=on`).
 
-### 4. Acessar pastas compartilhadas do Mac
-Para acessar a pasta do macOS compartilhada com a VM dentro do Windows:
+### 4. Acessar pastas compartilhadas do Mac (WebDAV embutido)
+O **WinMac VM** inclui um **servidor WebDAV nativo em Swift** — sem precisar instalar ou configurar Samba:
 
-- Abra o **Explorador de Arquivos** e digite na barra de endereços:
-  ```text
-  \\10.0.2.4\qemu
-  ```
-- Para mapear permanentemente como unidade **`Z:`** via Prompt de Comando ou PowerShell:
-  ```cmd
-  net use Z: \\10.0.2.4\qemu /persistent:yes
-  ```
+- Ative o compartilhamento de pasta nas configurações da VM e conecte a unidade de rede pelo endereço WebDAV exibido no app (ou acesse via Explorador de Arquivos / `net use` no Windows, ou gerenciador de arquivos no Linux).
 
 ---
 
-## Snapshots QCOW2
+## Snapshots, Monitoramento e Compactação QCOW2
 
-O **WinMac VM** permite criar snapshots diretamente pela interface antes de realizar atualizações do Windows ou instalar softwares pesados:
+- **Monitoramento em tempo real:** acompanhe o uso de **CPU e RAM** da VM diretamente na interface do WinMac VM.
+- **Snapshots QCOW2:** crie, restaure e remova pontos de restauração antes de atualizar o sistema ou testar novos softwares.
+- **Compactação de disco QCOW2:** recupere espaço livre no SSD do Mac compactando imagens `.qcow2` diretamente pela interface quando a VM estiver desligada.
 
-- **Criar Snapshot:** salva o estado atual do disco `.qcow2`.
-- **Restaurar Snapshot:** reverte a VM para o ponto salvo em segundos.
-- **Remover Snapshot:** libera espaço removendo estados antigos.
+---
+
+## CI/CD no GitHub Actions
+
+O repositório conta com pipeline automatizado em [`.github/workflows/ci-release.yml`](.github/workflows/ci-release.yml) executando em runners **`macos-15`**:
+
+- **CI (`test`)**: compila (`swift build`) e executa todos os testes (`swift test`) em pushes para `main` / `feat/**` e em pull requests.
+- **Release (`release`)**: ao publicar uma tag `v*`, gera o bundle `WinMac VM.app`, empacota o `.dmg` + `.sha256` e publica automaticamente o GitHub Release com notas geradas.
 
 ---
 
