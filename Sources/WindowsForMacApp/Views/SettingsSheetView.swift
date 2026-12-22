@@ -11,6 +11,7 @@ struct SettingsSheetView: View {
         @Published var name: String = ""
         @Published var cpuCores: Int = 4
         @Published var memoryGB: Int = 4
+        @Published var diskSizeGB: Int = 64
         @Published var displayMode: VMDisplayMode = .cocoa
         @Published var displayResolution: VMDisplayResolution = .wxga1440x900
         @Published var gpuDevice: VMGPUDevice = .ramfb
@@ -56,7 +57,7 @@ struct SettingsSheetView: View {
                     TextField("Nome da VM", text: $form.name)
                 }
 
-                Section("CPU e Memória") {
+                Section("CPU, Memória e Disco") {
                     Stepper("vCPUs: \(form.cpuCores) núcleos", value: $form.cpuCores, in: 1...maxCPUCores)
 
                     VStack(alignment: .leading, spacing: 4) {
@@ -75,6 +76,19 @@ struct SettingsSheetView: View {
                             in: 2...Double(maxMemoryGB),
                             step: 1
                         )
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Stepper(
+                            "Tamanho do Disco (QCOW2): \(form.diskSizeGB) GB",
+                            value: $form.diskSizeGB,
+                            in: vm.diskSizeGB...max(vm.diskSizeGB, 512),
+                            step: 8
+                        )
+                        .disabled(viewModel.isActive(vm.id))
+                        Text("Apenas expansão é suportada; após aumentar, estenda a partição no Gerenciamento de Disco do sistema convidado.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
 
@@ -170,6 +184,7 @@ struct SettingsSheetView: View {
             form.name = vm.name
             form.cpuCores = vm.cpuCores
             form.memoryGB = vm.memoryGB
+            form.diskSizeGB = vm.diskSizeGB
             form.displayMode = vm.displayMode
             form.displayResolution = vm.displayResolution
             form.gpuDevice = vm.gpuDevice
@@ -206,6 +221,9 @@ struct SettingsSheetView: View {
         updated.virtioISOPath = trimmedVirtIO.isEmpty ? nil : trimmedVirtIO
 
         viewModel.updateVM(updated)
+        if form.diskSizeGB > vm.diskSizeGB {
+            viewModel.resizeDisk(for: vm.id, newSizeGB: form.diskSizeGB)
+        }
         dismiss()
     }
 }

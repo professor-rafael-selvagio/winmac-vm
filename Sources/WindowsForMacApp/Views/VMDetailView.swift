@@ -277,6 +277,7 @@ struct VMDetailView: View {
     private var overviewTab: some View {
         let diskUsage = viewModel.diskUsages[vm.id]
         let isCompacting = viewModel.isCompactingDisk[vm.id] ?? false
+        let isResizing = viewModel.isResizingDisk[vm.id] ?? false
         let hasDisk = viewModel.diskExists(for: vm.id)
 
         return ScrollView {
@@ -358,15 +359,24 @@ struct VMDetailView: View {
 
                     Spacer()
 
-                    if isCompacting {
+                    if isCompacting || isResizing {
                         HStack(spacing: 6) {
                             ProgressView()
                                 .controlSize(.small)
-                            Text("Compactando...")
+                            Text(isResizing ? "Expandindo..." : "Compactando...")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     } else {
+                        Button {
+                            viewModel.revealVMFolderInFinder(for: vm.id)
+                        } label: {
+                            Label("Mostrar no Finder", systemImage: "folder")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .help("Abrir pasta da VM no Finder")
+
                         Button {
                             viewModel.refreshDiskUsage(for: vm.id)
                         } label: {
@@ -378,13 +388,23 @@ struct VMDetailView: View {
                         .help("Atualizar uso real do disco")
 
                         Button {
+                            viewModel.showingSettings = true
+                        } label: {
+                            Label("Expandir Disco", systemImage: "arrow.up.left.and.arrow.down.right")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(isVMRunningOrActive || isCompacting || isResizing)
+                        .help(isVMRunningOrActive ? "Desligue a VM para expandir o disco." : "Aumentar a capacidade do disco virtual QCOW2")
+
+                        Button {
                             viewModel.compactDisk(for: vm.id)
                         } label: {
                             Label("Compactar Disco", systemImage: "arrow.down.right.and.arrow.up.left")
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
-                        .disabled(isVMRunningOrActive || !hasDisk)
+                        .disabled(isVMRunningOrActive || !hasDisk || isCompacting || isResizing)
                         .help(isVMRunningOrActive ? "Desligue a VM para compactar o disco." : "Recuperar espaço livre da imagem QCOW2")
                     }
                 }
@@ -628,7 +648,8 @@ struct VMDetailView: View {
     // MARK: - Tab 2: Pastas Compartilhadas
 
     private var sharedFoldersTab: some View {
-        let webDAVURL = "http://10.0.2.2:\(vm.webDAVPort)"
+        let activePort = viewModel.activeWebDAVPorts[vm.id].map(Int.init) ?? vm.webDAVPort
+        let webDAVURL = "http://10.0.2.2:\(activePort)"
 
         return VStack(alignment: .leading, spacing: 16) {
             // Built-in WebDAV server card

@@ -17,6 +17,8 @@ public final class AppViewModel: ObservableObject {
     @Published public var runtimeMetrics: [UUID: VMRuntimeMetrics] = [:]
     @Published public var diskUsages: [UUID: VMDiskUsage] = [:]
     @Published public var isCompactingDisk: [UUID: Bool] = [:]
+    @Published public var isResizingDisk: [UUID: Bool] = [:]
+    @Published public var activeWebDAVPorts: [UUID: UInt16] = [:]
     @Published public var isDownloadingVirtIO: Bool = false
     @Published public var virtIODownloadProgress: Double = 0
     @Published public var virtIODownloadStatusText: String = ""
@@ -328,6 +330,8 @@ public final class AppViewModel: ObservableObject {
             runtimeMetrics.removeValue(forKey: id)
             diskUsages.removeValue(forKey: id)
             isCompactingDisk.removeValue(forKey: id)
+            isResizingDisk.removeValue(forKey: id)
+            activeWebDAVPorts.removeValue(forKey: id)
             updateMetricsTimerState()
 
             if selectedVMID == id {
@@ -395,6 +399,7 @@ public final class AppViewModel: ObservableObject {
                     self.statuses[vmID] = newStatus
                     if newStatus == .stopped || newStatus == .error {
                         self.runtimeMetrics.removeValue(forKey: vmID)
+                        self.activeWebDAVPorts.removeValue(forKey: vmID)
                     }
                     if newStatus == .stopped {
                         self.refreshSnapshots(for: vmID)
@@ -411,6 +416,11 @@ public final class AppViewModel: ObservableObject {
 
             runners[vmID] = runner
             try runner.start(config: config, paths: paths, env: environment)
+            if let activePort = runner.activeWebDAVPort {
+                activeWebDAVPorts[vmID] = activePort
+            } else {
+                activeWebDAVPorts.removeValue(forKey: vmID)
+            }
             updateMetricsTimerState()
         } catch {
             statuses[vmID] = .error
@@ -463,6 +473,7 @@ public final class AppViewModel: ObservableObject {
         metricsTimer?.invalidate()
         metricsTimer = nil
         runtimeMetrics.removeAll()
+        activeWebDAVPorts.removeAll()
     }
 
     // MARK: - v1.1 Controls (QMP Shortcuts, Disk, Boot, WebDAV, VirtIO, Homebrew)
@@ -554,6 +565,58 @@ public final class AppViewModel: ObservableObject {
                     self.isCompactingDisk[id] = false
                     self.appendLog(VMLogEntry(level: .error, message: "Falha ao compactar disco: \(error.localizedDescription)"), for: id)
                     self.alertMessage = "Erro ao compactar o disco virtual: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    public func revealVMFolderInFinder(for id: UUID) {
+        NSWorkspace.shared.activateFileViewerSelecting([store.vmDirectory(for: id)])
+    }
+
+    public func resizeDisk(for id: UUID, newSizeGB: Int) {
+        guard !isActive(id) else {
+            alertMessage = "Desligue a VM antes de expandir o disco virtual."
+            return
+        }
+        guard !(isResizingDisk[id] ?? false) else { return }
+        guard let idx = vms.firstIndex(where: { $0.id == id }) else { return }
+        guard newSizeGB > vms[idx].diskSizeGB else { return }
+        guard let qemuImgPath = environment.qemuImgPath else {
+            alertMessage = "Executável qemu-img não encontrado."
+            return
+        }
+
+        let diskURL = store.diskImageURL(for: id)
+        isResizingDisk[id] = true
+        appendLog(VMLogEntry(level: .info, message: "Expandindo disco virtual QCOW2 para \(newSizeGB) GB..."), for: id)
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let diskManager = DiskManager(qemuImgPath: qemuImgPath)
+            do {
+                try diskManager.resizeDisk(at: diskURL, newSizeGB: newSizeGB)
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.isResizingDisk[id] = false
+                    if let currentIdx = self.vms.firstIndex(where: { $0.id == id }) {
+                        self.vms[currentIdx].diskSizeGB = newSizeGB
+                        try? self.store.save(self.vms[currentIdx])
+                    }
+                    self.refreshDiskUsage(for: id)
+                    self.appendLog(
+                        VMLogEntry(
+                            level: .info,
+                            message: "Disco expandido para \(newSizeGB) GB. No Windows, estenda a partição pelo Gerenciamento de Disco."
+                        ),
+                        for: id
+                    )
+                }
+            } catch {
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.isResizingDisk[id] = false
+                    self.appendLog(VMLogEntry(level: .error, message: "Falha ao expandir disco: \(error.localizedDescription)"), for: id)
+                    self.alertMessage = "Erro ao expandir o disco virtual: \(error.localizedDescription)"
                 }
             }
         }

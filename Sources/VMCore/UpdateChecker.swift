@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 public struct AppReleaseInfo: Sendable, Equatable {
@@ -7,6 +8,7 @@ public struct AppReleaseInfo: Sendable, Equatable {
     public let releaseNotes: String
     public let releasePageURL: URL
     public let dmgDownloadURL: URL?
+    public let sha256DownloadURL: URL?
 
     public init(
         version: String,
@@ -14,7 +16,8 @@ public struct AppReleaseInfo: Sendable, Equatable {
         title: String,
         releaseNotes: String,
         releasePageURL: URL,
-        dmgDownloadURL: URL?
+        dmgDownloadURL: URL?,
+        sha256DownloadURL: URL? = nil
     ) {
         self.version = version
         self.tagName = tagName
@@ -22,6 +25,7 @@ public struct AppReleaseInfo: Sendable, Equatable {
         self.releaseNotes = releaseNotes
         self.releasePageURL = releasePageURL
         self.dmgDownloadURL = dmgDownloadURL
+        self.sha256DownloadURL = sha256DownloadURL
     }
 }
 
@@ -51,7 +55,7 @@ public struct UpdateChecker: Sendable {
     public static let latestReleaseAPIURL = URL(
         string: "https://api.github.com/repos/professor-rafael-selvagio/winmac-vm/releases/latest"
     )!
-    public static let fallbackVersion = "1.1.3"
+    public static let fallbackVersion = "1.2.0"
 
     public init() {}
 
@@ -116,6 +120,11 @@ public struct UpdateChecker: Sendable {
             .first(where: { $0.name.lowercased().hasSuffix(".dmg") })
             .flatMap { URL(string: $0.browser_download_url) }
 
+        let sha256AssetURL = (release.assets?
+            .first(where: { $0.name.lowercased().hasSuffix(".dmg.sha256") })
+            ?? release.assets?.first(where: { $0.name.lowercased().hasSuffix(".sha256") }))
+            .flatMap { URL(string: $0.browser_download_url) }
+
         let normalized = normalizeVersion(release.tag_name)
         return AppReleaseInfo(
             version: normalized,
@@ -123,8 +132,44 @@ public struct UpdateChecker: Sendable {
             title: (release.name?.isEmpty == false ? release.name! : "WinMac VM \(release.tag_name)"),
             releaseNotes: release.body ?? "",
             releasePageURL: pageURL,
-            dmgDownloadURL: dmgAssetURL
+            dmgDownloadURL: dmgAssetURL,
+            sha256DownloadURL: sha256AssetURL
         )
+    }
+
+    public static func computeSHA256(for fileURL: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: fileURL)
+        defer { try? handle.close() }
+
+        var hasher = SHA256()
+        let chunkSize = 65_536
+        while true {
+            let chunk = try handle.read(upToCount: chunkSize) ?? Data()
+            if chunk.isEmpty {
+                break
+            }
+            hasher.update(data: chunk)
+        }
+
+        let digest = hasher.finalize()
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    public static func parseSHA256Checksum(_ content: String) -> String? {
+        let hexChars = CharacterSet(charactersIn: "0123456789abcdefABCDEF")
+        for token in content.components(separatedBy: .whitespacesAndNewlines) where token.count == 64 {
+            if token.unicodeScalars.allSatisfy({ hexChars.contains($0) }) {
+                return token.lowercased()
+            }
+        }
+        return nil
+    }
+
+    public static func verifySHA256(of fileURL: URL, expectedHex: String) throws -> Bool {
+        let normalizedExpected = expectedHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard normalizedExpected.count == 64 else { return false }
+        let actualHex = try computeSHA256(for: fileURL)
+        return actualHex == normalizedExpected
     }
 
     public func checkForUpdates(

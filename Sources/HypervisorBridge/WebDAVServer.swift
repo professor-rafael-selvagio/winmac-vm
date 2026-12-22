@@ -26,6 +26,9 @@ public final class WebDAVServer: @unchecked Sendable {
     private var readOnly: Bool = false
     private var _isRunning: Bool = false
     private var _listeningPort: UInt16 = 0
+    private var activeLocks: [String: String] = [:]
+
+    private static let streamChunkSize = 128 * 1024
 
     public init() {}
 
@@ -54,13 +57,21 @@ public final class WebDAVServer: @unchecked Sendable {
             throw WebDAVServerError.invalidRootDirectory(rootDirectory.path)
         }
 
-        guard let nwPort = NWEndpoint.Port(rawValue: port) else {
+        let nwPort: NWEndpoint.Port
+        if port == 0 {
+            nwPort = .any
+        } else if let parsedPort = NWEndpoint.Port(rawValue: port) {
+            nwPort = parsedPort
+        } else {
             throw WebDAVServerError.invalidPort(port)
         }
 
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: nwPort)
+
         let listener: NWListener
         do {
-            listener = try NWListener(using: .tcp, on: nwPort)
+            listener = try NWListener(using: parameters)
         } catch {
             throw WebDAVServerError.listenerFailed(error.localizedDescription)
         }
@@ -131,6 +142,7 @@ public final class WebDAVServer: @unchecked Sendable {
         rootDirectory = nil
         _isRunning = false
         _listeningPort = 0
+        activeLocks.removeAll()
         lock.unlock()
 
         activeListener?.stateUpdateHandler = nil
@@ -183,7 +195,7 @@ public final class WebDAVServer: @unchecked Sendable {
     }
 
     private func receiveRequest(on connection: NWConnection, buffer: Data) {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, isComplete, error in
+        connection.receive(minimumIncompleteLength: 1, maximumLength: Self.streamChunkSize) { [weak self] data, _, isComplete, error in
             guard let self else {
                 connection.cancel()
                 return
@@ -206,6 +218,18 @@ public final class WebDAVServer: @unchecked Sendable {
 
                 guard let parsed = Self.parseHTTPHeaders(headerData) else {
                     self.sendResponse(on: connection, status: "400 Bad Request", headers: [:], body: Data())
+                    return
+                }
+
+                if parsed.method.uppercased() == "PUT" {
+                    let initialBody = accumulated.subdata(in: bodyStart..<accumulated.count)
+                    self.beginStreamingPut(
+                        target: parsed.target,
+                        headers: parsed.headers,
+                        initialBody: initialBody,
+                        isComplete: isComplete,
+                        connection: connection
+                    )
                     return
                 }
 
@@ -232,6 +256,287 @@ public final class WebDAVServer: @unchecked Sendable {
         }
     }
 
+    private func beginStreamingPut(
+        target: String,
+        headers: [String: String],
+        initialBody: Data,
+        isComplete: Bool,
+        connection: NWConnection
+    ) {
+        lock.lock()
+        let currentRoot = rootDirectory
+        let isReadOnly = readOnly
+        lock.unlock()
+
+        guard let root = currentRoot else {
+            sendResponse(on: connection, status: "503 Service Unavailable", headers: [:], body: Data())
+            return
+        }
+
+        guard !isReadOnly else {
+            sendResponse(on: connection, status: "403 Forbidden", headers: [:], body: Data())
+            return
+        }
+
+        guard let localURL = Self.resolveLocalURL(requestPath: target, rootDirectory: root) else {
+            sendResponse(on: connection, status: "403 Forbidden", headers: [:], body: Data())
+            return
+        }
+
+        let fm = FileManager.default
+        let parent = localURL.deletingLastPathComponent()
+        guard fm.fileExists(atPath: parent.path) else {
+            sendResponse(on: connection, status: "409 Conflict", headers: [:], body: Data())
+            return
+        }
+
+        var isDir: ObjCBool = false
+        let existed = fm.fileExists(atPath: localURL.path, isDirectory: &isDir)
+        if existed && isDir.boolValue {
+            sendResponse(on: connection, status: "405 Method Not Allowed", headers: [:], body: Data())
+            return
+        }
+
+        let contentLength = max(0, Int64(headers["content-length"] ?? "0") ?? 0)
+        let tempURL = parent.appendingPathComponent(".webdav-upload-\(UUID().uuidString).tmp")
+        guard fm.createFile(atPath: tempURL.path, contents: nil) else {
+            sendResponse(on: connection, status: "500 Internal Server Error", headers: [:], body: Data())
+            return
+        }
+
+        let fileHandle: FileHandle
+        do {
+            fileHandle = try FileHandle(forWritingTo: tempURL)
+        } catch {
+            try? fm.removeItem(at: tempURL)
+            sendResponse(on: connection, status: "500 Internal Server Error", headers: [:], body: Data())
+            return
+        }
+
+        var bytesWritten: Int64 = 0
+        if !initialBody.isEmpty && contentLength > 0 {
+            let toWriteCount = Int(min(Int64(initialBody.count), contentLength))
+            let slice = toWriteCount == initialBody.count ? initialBody : initialBody.prefix(toWriteCount)
+            do {
+                try fileHandle.write(contentsOf: slice)
+                bytesWritten += Int64(slice.count)
+            } catch {
+                try? fileHandle.close()
+                try? fm.removeItem(at: tempURL)
+                sendResponse(on: connection, status: "500 Internal Server Error", headers: [:], body: Data())
+                return
+            }
+        }
+
+        if bytesWritten >= contentLength || isComplete {
+            finalizePut(
+                fileHandle: fileHandle,
+                tempURL: tempURL,
+                localURL: localURL,
+                existed: existed,
+                connection: connection
+            )
+            return
+        }
+
+        if headers["expect"]?.lowercased() == "100-continue" {
+            let continuePayload = Data("HTTP/1.1 100 Continue\r\n\r\n".utf8)
+            connection.send(content: continuePayload, completion: .contentProcessed { [weak self] sendError in
+                guard let self else {
+                    try? fileHandle.close()
+                    try? FileManager.default.removeItem(at: tempURL)
+                    connection.cancel()
+                    return
+                }
+                if sendError != nil {
+                    try? fileHandle.close()
+                    try? FileManager.default.removeItem(at: tempURL)
+                    connection.cancel()
+                    return
+                }
+                self.receivePutBody(
+                    on: connection,
+                    fileHandle: fileHandle,
+                    tempURL: tempURL,
+                    localURL: localURL,
+                    existed: existed,
+                    contentLength: contentLength,
+                    bytesWritten: bytesWritten
+                )
+            })
+        } else {
+            receivePutBody(
+                on: connection,
+                fileHandle: fileHandle,
+                tempURL: tempURL,
+                localURL: localURL,
+                existed: existed,
+                contentLength: contentLength,
+                bytesWritten: bytesWritten
+            )
+        }
+    }
+
+    private func receivePutBody(
+        on connection: NWConnection,
+        fileHandle: FileHandle,
+        tempURL: URL,
+        localURL: URL,
+        existed: Bool,
+        contentLength: Int64,
+        bytesWritten: Int64
+    ) {
+        let remaining = max(0, contentLength - bytesWritten)
+        let readLimit = Int(min(Int64(Self.streamChunkSize), max(1, remaining)))
+
+        connection.receive(minimumIncompleteLength: 1, maximumLength: readLimit) { [weak self] data, _, isComplete, error in
+            guard let self else {
+                try? fileHandle.close()
+                try? FileManager.default.removeItem(at: tempURL)
+                connection.cancel()
+                return
+            }
+
+            if error != nil {
+                try? fileHandle.close()
+                try? FileManager.default.removeItem(at: tempURL)
+                connection.cancel()
+                return
+            }
+
+            var updatedWritten = bytesWritten
+            if let data, !data.isEmpty {
+                let allowed = Int(min(Int64(data.count), max(0, contentLength - updatedWritten)))
+                if allowed > 0 {
+                    let slice = allowed == data.count ? data : data.prefix(allowed)
+                    do {
+                        try fileHandle.write(contentsOf: slice)
+                        updatedWritten += Int64(slice.count)
+                    } catch {
+                        try? fileHandle.close()
+                        try? FileManager.default.removeItem(at: tempURL)
+                        self.sendResponse(on: connection, status: "500 Internal Server Error", headers: [:], body: Data())
+                        return
+                    }
+                }
+            }
+
+            if updatedWritten >= contentLength || isComplete {
+                self.finalizePut(
+                    fileHandle: fileHandle,
+                    tempURL: tempURL,
+                    localURL: localURL,
+                    existed: existed,
+                    connection: connection
+                )
+                return
+            }
+
+            self.receivePutBody(
+                on: connection,
+                fileHandle: fileHandle,
+                tempURL: tempURL,
+                localURL: localURL,
+                existed: existed,
+                contentLength: contentLength,
+                bytesWritten: updatedWritten
+            )
+        }
+    }
+
+    private func finalizePut(
+        fileHandle: FileHandle,
+        tempURL: URL,
+        localURL: URL,
+        existed: Bool,
+        connection: NWConnection
+    ) {
+        let fm = FileManager.default
+        do {
+            try fileHandle.close()
+            if fm.fileExists(atPath: localURL.path) {
+                _ = try fm.replaceItemAt(localURL, withItemAt: tempURL)
+            } else {
+                try fm.moveItem(at: tempURL, to: localURL)
+            }
+            sendResponse(
+                on: connection,
+                status: existed ? "204 No Content" : "201 Created",
+                headers: [:],
+                body: Data()
+            )
+        } catch {
+            try? fileHandle.close()
+            try? fm.removeItem(at: tempURL)
+            sendResponse(on: connection, status: "500 Internal Server Error", headers: [:], body: Data())
+        }
+    }
+
+    private func streamFileResponse(
+        on connection: NWConnection,
+        fileURL: URL,
+        fileSize: Int64,
+        contentType: String
+    ) {
+        let fileHandle: FileHandle
+        do {
+            fileHandle = try FileHandle(forReadingFrom: fileURL)
+        } catch {
+            sendResponse(on: connection, status: "500 Internal Server Error", headers: [:], body: Data())
+            return
+        }
+
+        var responseText = "HTTP/1.1 200 OK\r\n"
+        responseText += "Connection: close\r\n"
+        responseText += "Content-Length: \(fileSize)\r\n"
+        responseText += "Content-Type: \(contentType)\r\n"
+        responseText += "\r\n"
+
+        let headerPayload = Data(responseText.utf8)
+        connection.send(content: headerPayload, completion: .contentProcessed { [weak self] error in
+            guard let self else {
+                try? fileHandle.close()
+                connection.cancel()
+                return
+            }
+            if error != nil {
+                try? fileHandle.close()
+                connection.cancel()
+                return
+            }
+            self.streamNextFileChunk(fileHandle: fileHandle, connection: connection)
+        })
+    }
+
+    private func streamNextFileChunk(fileHandle: FileHandle, connection: NWConnection) {
+        do {
+            guard let chunk = try fileHandle.read(upToCount: Self.streamChunkSize), !chunk.isEmpty else {
+                try? fileHandle.close()
+                connection.send(content: nil, isComplete: true, completion: .contentProcessed { _ in
+                    connection.cancel()
+                })
+                return
+            }
+
+            connection.send(content: chunk, completion: .contentProcessed { [weak self] error in
+                guard let self else {
+                    try? fileHandle.close()
+                    connection.cancel()
+                    return
+                }
+                if error != nil {
+                    try? fileHandle.close()
+                    connection.cancel()
+                    return
+                }
+                self.streamNextFileChunk(fileHandle: fileHandle, connection: connection)
+            })
+        } catch {
+            try? fileHandle.close()
+            connection.cancel()
+        }
+    }
+
     private func processRequest(
         method: String,
         target: String,
@@ -254,7 +559,7 @@ public final class WebDAVServer: @unchecked Sendable {
         if upperMethod == "OPTIONS" {
             let allow = isReadOnly
                 ? "OPTIONS, GET, HEAD, PROPFIND"
-                : "OPTIONS, GET, HEAD, PROPFIND, PUT, MKCOL, DELETE"
+                : "OPTIONS, GET, HEAD, PROPFIND, PROPPATCH, PUT, MKCOL, DELETE, MOVE, COPY, LOCK, UNLOCK"
             sendResponse(
                 on: connection,
                 status: "200 OK",
@@ -309,7 +614,7 @@ public final class WebDAVServer: @unchecked Sendable {
             }
             do {
                 let attrs = try fm.attributesOfItem(atPath: localURL.path)
-                let fileSize = (attrs[.size] as? NSNumber)?.intValue ?? 0
+                let fileSize = (attrs[.size] as? NSNumber)?.int64Value ?? 0
                 let contentType = "application/octet-stream"
                 if upperMethod == "HEAD" {
                     sendResponse(
@@ -320,40 +625,16 @@ public final class WebDAVServer: @unchecked Sendable {
                             "Content-Length": "\(fileSize)",
                         ],
                         body: Data(),
-                        overrideContentLength: fileSize
+                        overrideContentLength: Int(fileSize)
                     )
                 } else {
-                    let data = try Data(contentsOf: localURL)
-                    sendResponse(
+                    streamFileResponse(
                         on: connection,
-                        status: "200 OK",
-                        headers: ["Content-Type": contentType],
-                        body: data
+                        fileURL: localURL,
+                        fileSize: fileSize,
+                        contentType: contentType
                     )
                 }
-            } catch {
-                sendResponse(on: connection, status: "500 Internal Server Error", headers: [:], body: Data())
-            }
-
-        case "PUT":
-            guard !isReadOnly else {
-                sendResponse(on: connection, status: "403 Forbidden", headers: [:], body: Data())
-                return
-            }
-            let existed = fm.fileExists(atPath: localURL.path)
-            do {
-                let parent = localURL.deletingLastPathComponent()
-                if !fm.fileExists(atPath: parent.path) {
-                    sendResponse(on: connection, status: "409 Conflict", headers: [:], body: Data())
-                    return
-                }
-                try body.write(to: localURL, options: .atomic)
-                sendResponse(
-                    on: connection,
-                    status: existed ? "204 No Content" : "201 Created",
-                    headers: [:],
-                    body: Data()
-                )
             } catch {
                 sendResponse(on: connection, status: "500 Internal Server Error", headers: [:], body: Data())
             }
@@ -399,6 +680,192 @@ public final class WebDAVServer: @unchecked Sendable {
                 sendResponse(on: connection, status: "500 Internal Server Error", headers: [:], body: Data())
             }
 
+        case "MOVE":
+            guard !isReadOnly else {
+                sendResponse(on: connection, status: "403 Forbidden", headers: [:], body: Data())
+                return
+            }
+            guard localURL.standardizedFileURL.path != root.standardizedFileURL.path else {
+                sendResponse(on: connection, status: "403 Forbidden", headers: [:], body: Data())
+                return
+            }
+            guard fm.fileExists(atPath: localURL.path) else {
+                sendResponse(on: connection, status: "404 Not Found", headers: [:], body: Data())
+                return
+            }
+            guard let destinationHeader = headers["destination"],
+                  let destinationPath = Self.extractDestinationPath(destinationHeader) else {
+                sendResponse(on: connection, status: "400 Bad Request", headers: [:], body: Data())
+                return
+            }
+            guard let destURL = Self.resolveLocalURL(requestPath: destinationPath, rootDirectory: root) else {
+                sendResponse(on: connection, status: "403 Forbidden", headers: [:], body: Data())
+                return
+            }
+            guard destURL.standardizedFileURL.path != localURL.standardizedFileURL.path else {
+                sendResponse(on: connection, status: "403 Forbidden", headers: [:], body: Data())
+                return
+            }
+            let destParent = destURL.deletingLastPathComponent()
+            guard fm.fileExists(atPath: destParent.path) else {
+                sendResponse(on: connection, status: "409 Conflict", headers: [:], body: Data())
+                return
+            }
+            let overwrite = (headers["overwrite"]?.uppercased() ?? "T") != "F"
+            let destExisted = fm.fileExists(atPath: destURL.path)
+            if destExisted && !overwrite {
+                sendResponse(on: connection, status: "412 Precondition Failed", headers: [:], body: Data())
+                return
+            }
+            do {
+                if destExisted {
+                    try fm.removeItem(at: destURL)
+                }
+                try fm.moveItem(at: localURL, to: destURL)
+                sendResponse(
+                    on: connection,
+                    status: destExisted ? "204 No Content" : "201 Created",
+                    headers: [:],
+                    body: Data()
+                )
+            } catch {
+                sendResponse(on: connection, status: "500 Internal Server Error", headers: [:], body: Data())
+            }
+
+        case "COPY":
+            guard !isReadOnly else {
+                sendResponse(on: connection, status: "403 Forbidden", headers: [:], body: Data())
+                return
+            }
+            guard fm.fileExists(atPath: localURL.path) else {
+                sendResponse(on: connection, status: "404 Not Found", headers: [:], body: Data())
+                return
+            }
+            guard let destinationHeader = headers["destination"],
+                  let destinationPath = Self.extractDestinationPath(destinationHeader) else {
+                sendResponse(on: connection, status: "400 Bad Request", headers: [:], body: Data())
+                return
+            }
+            guard let destURL = Self.resolveLocalURL(requestPath: destinationPath, rootDirectory: root) else {
+                sendResponse(on: connection, status: "403 Forbidden", headers: [:], body: Data())
+                return
+            }
+            guard destURL.standardizedFileURL.path != localURL.standardizedFileURL.path else {
+                sendResponse(on: connection, status: "403 Forbidden", headers: [:], body: Data())
+                return
+            }
+            let destParent = destURL.deletingLastPathComponent()
+            guard fm.fileExists(atPath: destParent.path) else {
+                sendResponse(on: connection, status: "409 Conflict", headers: [:], body: Data())
+                return
+            }
+            let overwrite = (headers["overwrite"]?.uppercased() ?? "T") != "F"
+            let destExisted = fm.fileExists(atPath: destURL.path)
+            if destExisted && !overwrite {
+                sendResponse(on: connection, status: "412 Precondition Failed", headers: [:], body: Data())
+                return
+            }
+            do {
+                if destExisted {
+                    try fm.removeItem(at: destURL)
+                }
+                try fm.copyItem(at: localURL, to: destURL)
+                sendResponse(
+                    on: connection,
+                    status: destExisted ? "204 No Content" : "201 Created",
+                    headers: [:],
+                    body: Data()
+                )
+            } catch {
+                sendResponse(on: connection, status: "500 Internal Server Error", headers: [:], body: Data())
+            }
+
+        case "PROPPATCH":
+            guard !isReadOnly else {
+                sendResponse(on: connection, status: "403 Forbidden", headers: [:], body: Data())
+                return
+            }
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: localURL.path, isDirectory: &isDir) else {
+                sendResponse(on: connection, status: "404 Not Found", headers: [:], body: Data())
+                return
+            }
+            let cleanTarget = Self.stripQueryAndFragment(target)
+            let href = Self.normalizeRequestPath(cleanTarget, isDirectory: isDir.boolValue)
+            let escapedHref = Self.escapeXML(href)
+            let xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <D:multistatus xmlns:D="DAV:">
+              <D:response>
+                <D:href>\(escapedHref)</D:href>
+                <D:propstat>
+                  <D:prop/>
+                  <D:status>HTTP/1.1 200 OK</D:status>
+                </D:propstat>
+              </D:response>
+            </D:multistatus>
+            """
+            sendResponse(
+                on: connection,
+                status: "207 Multi-Status",
+                headers: ["Content-Type": "application/xml; charset=utf-8"],
+                body: Data(xml.utf8)
+            )
+
+        case "LOCK":
+            guard !isReadOnly else {
+                sendResponse(on: connection, status: "403 Forbidden", headers: [:], body: Data())
+                return
+            }
+            let token = "opaquelocktoken:\(UUID().uuidString.lowercased())"
+            let resourcePath = localURL.standardizedFileURL.path
+            lock.lock()
+            activeLocks[token] = resourcePath
+            lock.unlock()
+
+            let xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <D:prop xmlns:D="DAV:">
+              <D:lockdiscovery>
+                <D:activelock>
+                  <D:locktype><D:write/></D:locktype>
+                  <D:lockscope><D:exclusive/></D:lockscope>
+                  <D:depth>0</D:depth>
+                  <D:timeout>Second-3600</D:timeout>
+                  <D:locktoken>
+                    <D:href>\(token)</D:href>
+                  </D:locktoken>
+                </D:activelock>
+              </D:lockdiscovery>
+            </D:prop>
+            """
+            sendResponse(
+                on: connection,
+                status: "200 OK",
+                headers: [
+                    "Content-Type": "application/xml; charset=utf-8",
+                    "Lock-Token": "<\(token)>",
+                ],
+                body: Data(xml.utf8)
+            )
+
+        case "UNLOCK":
+            guard !isReadOnly else {
+                sendResponse(on: connection, status: "403 Forbidden", headers: [:], body: Data())
+                return
+            }
+            if let rawToken = headers["lock-token"] {
+                let cleaned = rawToken
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .trimmingCharacters(in: CharacterSet(charactersIn: "<>"))
+                if !cleaned.isEmpty {
+                    lock.lock()
+                    activeLocks.removeValue(forKey: cleaned)
+                    lock.unlock()
+                }
+            }
+            sendResponse(on: connection, status: "204 No Content", headers: [:], body: Data())
+
         default:
             sendResponse(on: connection, status: "405 Method Not Allowed", headers: [:], body: Data())
         }
@@ -426,7 +893,7 @@ public final class WebDAVServer: @unchecked Sendable {
         var payload = Data(responseText.utf8)
         payload.append(body)
 
-        connection.send(content: payload, completion: .contentProcessed { _ in
+        connection.send(content: payload, isComplete: true, completion: .contentProcessed { _ in
             connection.cancel()
         })
     }
@@ -471,13 +938,27 @@ public final class WebDAVServer: @unchecked Sendable {
         return path.isEmpty ? "/" : path
     }
 
+    private static func extractDestinationPath(_ headerValue: String) -> String? {
+        let trimmed = headerValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") {
+            guard let components = URLComponents(string: trimmed) else { return nil }
+            let path = components.percentEncodedPath
+            return path.isEmpty ? "/" : path
+        }
+        return trimmed
+    }
+
     static func resolveLocalURL(requestPath: String, rootDirectory: URL) -> URL? {
         let clean = stripQueryAndFragment(requestPath)
         guard let decoded = clean.removingPercentEncoding else { return nil }
         if decoded.contains("\0") { return nil }
 
+        let resolvedRoot = rootDirectory.standardizedFileURL.resolvingSymlinksInPath()
+        let normalizedRoot = resolvedRoot.path
+
         let segments = decoded.split(separator: "/").map(String.init)
-        var targetURL = rootDirectory.standardizedFileURL
+        var targetURL = resolvedRoot
         for segment in segments {
             if segment == ".." {
                 return nil
@@ -488,12 +969,51 @@ public final class WebDAVServer: @unchecked Sendable {
             targetURL.appendPathComponent(segment)
         }
 
-        let normalizedRoot = rootDirectory.standardizedFileURL.path
         let normalizedTarget = targetURL.standardizedFileURL.path
-        if normalizedTarget == normalizedRoot || normalizedTarget.hasPrefix(normalizedRoot + "/") {
+        guard normalizedTarget == normalizedRoot || normalizedTarget.hasPrefix(normalizedRoot + "/") else {
+            return nil
+        }
+
+        let fm = FileManager.default
+        if fm.fileExists(atPath: targetURL.path) {
+            let resolvedTarget = targetURL.resolvingSymlinksInPath().standardizedFileURL.path
+            guard resolvedTarget == normalizedRoot || resolvedTarget.hasPrefix(normalizedRoot + "/") else {
+                return nil
+            }
             return targetURL
         }
-        return nil
+
+        // Walk up to the nearest existing ancestor (also catching broken symlinks along the path)
+        var candidate = targetURL
+        while candidate.path != normalizedRoot && candidate.path != "/" {
+            if let symlinkDest = try? fm.destinationOfSymbolicLink(atPath: candidate.path) {
+                let baseDir = candidate.deletingLastPathComponent()
+                let resolvedDestURL: URL
+                if symlinkDest.hasPrefix("/") {
+                    resolvedDestURL = URL(fileURLWithPath: symlinkDest).standardizedFileURL.resolvingSymlinksInPath()
+                } else {
+                    resolvedDestURL = baseDir.appendingPathComponent(symlinkDest).standardizedFileURL.resolvingSymlinksInPath()
+                }
+                let resolvedDestPath = resolvedDestURL.path
+                guard resolvedDestPath == normalizedRoot || resolvedDestPath.hasPrefix(normalizedRoot + "/") else {
+                    return nil
+                }
+            }
+            if fm.fileExists(atPath: candidate.path) {
+                let resolvedAncestor = candidate.resolvingSymlinksInPath().standardizedFileURL.path
+                guard resolvedAncestor == normalizedRoot || resolvedAncestor.hasPrefix(normalizedRoot + "/") else {
+                    return nil
+                }
+                return targetURL
+            }
+            candidate = candidate.deletingLastPathComponent()
+        }
+
+        let resolvedAncestor = candidate.resolvingSymlinksInPath().standardizedFileURL.path
+        guard resolvedAncestor == normalizedRoot || resolvedAncestor.hasPrefix(normalizedRoot + "/") else {
+            return nil
+        }
+        return targetURL
     }
 
     private static func normalizeRequestPath(_ requestPath: String, isDirectory: Bool) -> String {
